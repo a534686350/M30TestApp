@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using M30TestApp.Core.Common;
@@ -47,6 +49,14 @@ public partial class SlotSheetView : UserControl
     private string? _lastJson;          // 最近一次灌入的数据：主题切换重载后用它恢复
     private string _loadedTheme = "";   // 页面当前用的主题，避免重复重载
 
+    // ── 兼容表格（WebView2 不可用时）──
+    private readonly ObservableCollection<SlotSheetRow> _fallbackRows = new();
+    private IReadOnlyList<SlotSheetRow>? _lastRows;   // 切到兼容表时要把它灌进去
+    private bool _fallbackActive;
+    private bool _fallbackLoading;                     // 程序灌数据期间不触发回写
+    private DateTime _fallbackLoadedAt = DateTime.MinValue;   // 灌完数据的时刻（防回灌后立刻回写）
+    private DispatcherTimer? _fallbackTimer;
+
     /// <summary>用户在表格里改完（防抖 350ms 后）回调，参数是整表数据。</summary>
     public event EventHandler<IReadOnlyList<SlotSheetRow>>? RowsChanged;
 
@@ -56,6 +66,7 @@ public partial class SlotSheetView : UserControl
     {
         InitializeComponent();
         _web = Web;
+        FallbackGrid.ItemsSource = _fallbackRows;
         LastInstance = this;
         Loaded += OnLoaded;
         // 主题运行期切换：WPF 资源换掉了，但 WebView2 里的 canvas 不会自己变，
@@ -160,11 +171,74 @@ public partial class SlotSheetView : UserControl
         }
         catch (Exception ex)
         {
-            AppLog.Warn("Sheet", $"电子表格控件初始化失败：{ex.Message}");
-            ShowHint("表格控件不可用",
-                "需要 Microsoft Edge WebView2 运行时。请安装后重启程序：\n" +
-                "https://developer.microsoft.com/microsoft-edge/webview2/\n\n" + ex.Message);
+            // 现场老机器（尤其 Win7 升级上来的 / 精简版 Win10）经常没有 WebView2 运行时。
+            // 以前这里只挂一块提示，工位表整个用不了 —— 现在退回 WPF DataGrid：
+            // 能看、能改、改完照样保存，只是没有 Excel 式整片粘贴和拖动填充。
+            AppLog.Warn("Sheet", $"电子表格控件初始化失败，切换兼容表格：{ex.Message}");
+            EnableFallback(ex.Message);
         }
+    }
+
+    /// <summary>切到兼容表格（WPF DataGrid）。只在 WebView2 起不来时调用。</summary>
+    private void EnableFallback(string reason)
+    {
+        if (_fallbackActive) return;
+        _fallbackActive = true;
+        _ready = true;          // 对调用方来说表格可用（LoadSlots 会走 DataGrid 分支）
+
+        Web.Visibility = Visibility.Collapsed;
+        HintPanel.Visibility = Visibility.Collapsed;
+        FallbackPanel.Visibility = Visibility.Visible;
+
+        FallbackHint.Text =
+            "本机没有 Microsoft Edge WebView2 运行时，已自动切换为兼容表格。" +
+            "可以直接查看和修改单元格，改完自动保存；" +
+            "Excel 式整片粘贴 / 拖动填充暂不可用。装好 WebView2 运行时后重启程序即恢复完整功能。";
+
+        if (_lastRows is not null) LoadFallbackRows(_lastRows);
+
+        AppLog.Warn("Sheet", $"已切换兼容表格（原因：{reason}）");
+    }
+
+    private void LoadFallbackRows(IReadOnlyList<SlotSheetRow> rows)
+    {
+        _fallbackLoading = true;
+        try
+        {
+            _fallbackRows.Clear();
+            foreach (var r in rows) _fallbackRows.Add(r);
+        }
+        finally
+        {
+            _fallbackLoading = false;
+            _fallbackLoadedAt = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>兼容表格里改完一格：防抖 350ms 后整体回传（和 WebView 那条路的节奏一致）。</summary>
+    private void OnFallbackCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
+    {
+        if (_fallbackLoading) return;
+        if (e.EditAction != DataGridEditAction.Commit) return;
+
+        _fallbackTimer ??= CreateFallbackTimer();
+        _fallbackTimer.Stop();
+        _fallbackTimer.Start();
+    }
+
+    private DispatcherTimer CreateFallbackTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (_fallbackLoading) return;
+            // 程序刚灌完数据时 DataGrid 会取消正在编辑的单元格并触发一次 Commit，
+            // 那不是用户改的，不能拿它回写（否则刚刷新的数据又被旧值覆盖）。
+            if ((DateTime.UtcNow - _fallbackLoadedAt).TotalMilliseconds < 600) return;
+            RowsChanged?.Invoke(this, _fallbackRows.ToList());
+        };
+        return timer;
     }
 
     private void ShowHint(string title, string text)
@@ -227,8 +301,7 @@ public partial class SlotSheetView : UserControl
     public void LoadSlots(IReadOnlyList<SlotEntry> slots)
     {
         var rows = slots.Select(s => new SlotSheetRow
-        {
-            slot = s.Slot,
+        {            slot = s.Slot,
             serialNo = s.SerialNo,
             positionX = s.PositionX,
             positionY = s.PositionY,
@@ -243,6 +316,15 @@ public partial class SlotSheetView : UserControl
             channel = s.Channel,
             layer = s.Layer,
         }).ToList();
+
+        _lastRows = rows;
+
+        // 兼容表格：WebView2 没起来时数据直接进 DataGrid
+        if (_fallbackActive)
+        {
+            LoadFallbackRows(rows);
+            return;
+        }
 
         var json = JsonSerializer.Serialize(rows, JsonOpts);
         _lastJson = json;
@@ -282,6 +364,7 @@ public partial class SlotSheetView : UserControl
     /// </summary>
     public async Task<bool> CaptureAsync(string path)
     {
+        if (_fallbackActive) return false;   // 兼容表格没有 WebView 画面可截
         if (_web?.CoreWebView2 is null) return false;
         try
         {

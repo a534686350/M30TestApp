@@ -72,35 +72,36 @@ if ([string]::IsNullOrWhiteSpace($giteeToken)) {
 }
 
 $releaseNotes = @"
-v1.2.53 更新 —— 修复 USB 接法的 973 一发指令就报错
+v1.2.54 更新 —— 没装 WebView2 运行时的机器，工位表自动降级显示
 
 【问题】
-- 上一版加了 USB 地址配置，但 USB 接的 973 连上之后，一采集就报错 / 读不到值。
-- 原因在通信层，不是指令内容：GPIB 靠 EOI 信号判断一条消息结束，USB 没有 EOI，
-  只能靠终止符（LF）。NI-VISA 默认「终止符使能」是关的，GPIB 有 EOI 兜着照常工作，
-  换到 USB 就一直读到超时。
+- v1.2.49 起工位表换成了电子表格控件，依赖 Microsoft Edge WebView2 运行时。
+- 老机器升级上来后如果没装这个运行时，工位表区域只显示一句提示，表格完全用不了。
 
-【修复】
-- 打开 VISA 会话时显式设置终止符：TerminationCharacter = 0x0A、使能终止符。
-  压力控制器等其它 VISA 设备一起受益。
-- 连接成功时把 *IDN? 的返回值写进日志（能直接看出认到的是不是 973A）。
-- 每次连上先发 *CLS 清状态，上一次残留的错误不会算到这次头上。
+【修复：自动降级，不再白屏】
+- 检测不到 WebView2 运行时，程序自动切到「兼容表格」（WPF 表格）：
+  14 列全部照常显示，单元格可以直接改，改完自动保存。
+- 表格上方有一行提示，说明当前是兼容模式、以及怎么恢复完整功能。
+- 有 WebView2 的机器行为完全不变，还是电子表格（Excel 式粘贴 / 拖动填充）。
 
-【排查更省事】
-- 采集失败时，日志里会多带一段「设备错误队列：-113,"Undefined header"」这种设备原话，
-  一眼能分清是命令被设备拒绝，还是通信根本没通。
-- 报错时把 log\run-日期.log 里带 DMM 的那几行发过来就能定位。
+【兼容表格缺什么】
+- 不能整片从 Excel 粘贴（要逐格改，或先在 Excel 里改完导入 CSV）。
+- 不能拖动填充柄、没有 Ctrl+D / Ctrl+R 智能递增。
+- 其余（改值、落盘、保护闸门）和电子表格完全一致。
 
-【说明】
-- SCPI 指令本身 GPIB 和 USB 是同一套，Command.ini 不用改。
+【想恢复完整功能】
+- 装 Microsoft Edge WebView2 运行时（Evergreen Standalone Installer，x64）后重启程序即可：
+  https://developer.microsoft.com/microsoft-edge/webview2/
+- Win10 1803+ / Win11 一般自带；缺的多数是精简系统或关了 Edge 更新的机器。
+
+【上一版 v1.2.53 主要内容】
+- 修复 USB 接法的 973 一发指令就报错：VISA 会话显式设置终止符（0x0A）。
+  GPIB 靠 EOI 断句，USB 没有 EOI，不设终止符会一直读到超时。
+- 采集失败时日志附带设备自己的 SCPI 错误队列（SYST:ERR?）。
 
 【上一版 v1.2.52 主要内容】
-- 修复「新建的方案在自动测试下拉里找不到」：新建方案现在立刻落盘到
+- 修复「新建的方案在自动测试下拉里找不到」：新建方案立刻落盘到
   setting\TestConfig\<方案文件夹>\<方案名>.ini，建完下拉里就有。
-
-【上一版 v1.2.51 主要内容】
-- DAQ973A 支持 USB 接法：总线下拉新增 USB0，「VISA 地址」列可直接粘贴整串；
-  「扫描 GPIB」改名「扫描仪器」，同时扫 GPIB 和 USB。
 
 
 Self-contained win-x64 build. .NET 8.0 runtime is included.

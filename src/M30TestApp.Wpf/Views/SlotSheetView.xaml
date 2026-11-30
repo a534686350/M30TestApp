@@ -2,11 +2,49 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf">
-    <!-- 真正的电子表格（x-spreadsheet）：单元格选择 / 拖动填充 / Excel 复制粘贴。
-         初始化失败（现场没装 WebView2 运行时）时显示提示，不影响程序其它部分。 -->
+    <!-- 工位表有两种实现：
+         1) 首选 x-spreadsheet（WebView2 + canvas）—— 单元格选择 / 拖动填充 / Excel 粘贴；
+         2) 现场机器没装 WebView2 运行时，自动退回 WPF DataGrid 兼容表（能看能改，没有 Excel 粘贴）。
+         两者对外暴露同一套 API（LoadSlots / RowsChanged），调用方不用区分。 -->
     <Grid>
         <wv2:WebView2 x:Name="Web" Visibility="Collapsed" />
 
+        <!-- ── 兼容表格（WebView2 不可用时启用）── -->
+        <DockPanel x:Name="FallbackPanel" Visibility="Collapsed">
+            <Border DockPanel.Dock="Top" Background="{DynamicResource CardBgBrush}"
+                    BorderBrush="{DynamicResource WarnBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,6">
+                <TextBlock x:Name="FallbackHint" TextWrapping="Wrap"
+                           FontSize="{StaticResource FontSizeCaption}"
+                           Foreground="{DynamicResource WarnBrush}"/>
+            </Border>
+            <DataGrid x:Name="FallbackGrid" BorderThickness="0"
+                      AutoGenerateColumns="False" IsReadOnly="False"
+                      CanUserAddRows="False" CanUserDeleteRows="False"
+                      CanUserResizeRows="False" CanUserSortColumns="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                      RowHeight="28" SelectionUnit="Cell"
+                      CellEditEnding="OnFallbackCellEditEnding">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="工位" Binding="{Binding slot}" Width="70" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="序列号" Binding="{Binding serialNo}" Width="190"/>
+                    <DataGridTextColumn Header="坐标X" Binding="{Binding positionX}" Width="70"/>
+                    <DataGridTextColumn Header="坐标Y" Binding="{Binding positionY}" Width="70"/>
+                    <DataGridTextColumn Header="板卡位" Binding="{Binding board}" Width="70"/>
+                    <DataGridTextColumn Header="板卡工位号" Binding="{Binding boardSlotNo}" Width="90"/>
+                    <DataGridTextColumn Header="夹具位" Binding="{Binding fixture}" Width="70"/>
+                    <DataGridTextColumn Header="夹具工位号" Binding="{Binding fixtureSlotNo}" Width="90"/>
+                    <DataGridTextColumn Header="阀位" Binding="{Binding valve}" Width="60"/>
+                    <DataGridTextColumn Header="阀门" Binding="{Binding valveAddr}" Width="70"/>
+                    <DataGridTextColumn Header="压力控制器" Binding="{Binding pressureController}" Width="90"/>
+                    <DataGridTextColumn Header="973 台号" Binding="{Binding dmm}" Width="80"/>
+                    <DataGridTextColumn Header="通道" Binding="{Binding channel}" Width="70"/>
+                    <DataGridTextColumn Header="层数" Binding="{Binding layer}" Width="60"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+
+        <!-- ── 彻底不可用（连兼容表格都起不来）时的兜底提示 ── -->
         <Border x:Name="HintPanel" Background="{DynamicResource CardBgBrush}"
                 Visibility="Collapsed">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
