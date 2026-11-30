@@ -1,47 +1,108 @@
 # M30TestApp.V2
 
-新版 M30 压力传感器测试上位机（WPF .NET 8 + MVVM）。从原 WinForms ASLab 程序重写，保留全部测试逻辑与设备指令协议。
+M30 压力传感器测试上位机（WPF .NET 8 + MVVM）。从原 WinForms ASLab 程序重写，保留全部测试逻辑与设备指令协议。
+
+当前版本 **v1.2.54** ｜ 自包含 win-x64 单文件发布 ｜ 默认深色主题
+
+## 快速开始
+
+```powershell
+dotnet build M30TestApp.V2.sln
+dotnet run --project src/M30TestApp.Wpf/M30TestApp.Wpf.csproj
+```
+
+输出 EXE：`src/M30TestApp.Wpf/bin/Debug/net8.0-windows/M30TestApp.V2.exe`
+
+> 现场部署用 `build/package-self-contained.ps1` 出的自包含 zip，解压即用，不需要装 .NET 运行时。
 
 ## 解决方案结构
 
 ```
 M30TestApp.V2/
 ├── src/
-│   ├── M30TestApp.Core/         无 UI 类库：配置/设备/脚本/数据
+│   ├── M30TestApp.Core/         无 UI 类库
 │   │   ├── Common/              路径、日志、全局偏好、设备总线
-│   │   ├── Config/              IniFile, CommandDictionary, SlotTable, StationProfile, TestPlan
+│   │   ├── Config/              IniFile / CommandDictionary / SlotTable / StationProfile /
+│   │   │                        TestPlan / PlanCatalog / DmmAutoChannelConfig / VisaScanner
 │   │   ├── Devices/             IDevice 抽象 + Sim/* 模拟 + Hw/* 真实驱动 + DeviceFactory
 │   │   ├── TaskScript/          TaskScript / TaskRunner / 内置 Action 集合
-│   │   ├── Data/                DataMatrix, MetricsCalculator, TestCheckpoint
+│   │   ├── Data/                DataMatrix / MetricsCalculator / TestCheckpoint
+│   │   ├── Net/                 StationReporter（站点心跳上报）
 │   │   └── TestSession.cs       上层 Facade：组装设备、运行脚本、导出 CSV
 │   └── M30TestApp.Wpf/          WPF UI
-│       ├── Themes/              Light.xaml / Dark.xaml / ThemeHelper
-│       ├── Mvvm/                ViewModelBase, RelayCommand
-│       ├── ViewModels/          MainVM / TestRunVM / ManualVM / ConfigVM / LogVM / DeviceStatusVm
-│       ├── Views/               TestRunView / ManualView / ConfigView / LogView + DataMatrixGrid
-│       ├── Converters/          BusEventConverters
-│       ├── App.xaml / .xaml.cs
-│       └── MainWindow.xaml      顶部设备状态栏 + 左侧导航 + 内容区
-├── setting/                     运行时配置（自动复制到 bin/setting/）
-│   ├── Command.ini              指令字典（多型号 SCPI/串口模板）
-│   ├── Setting.ini              设备 SIM/HW 切换 + 端口 + 偏好
+│       ├── Themes/              Light.xaml / Dark.xaml / ThemeHelper（换肤只改这里）
+│       ├── Mvvm/                ViewModelBase / RelayCommand / DeviceConfigSet
+│       ├── ViewModels/          Main / TestRun / LongTerm / QuickTest / Manual / Config /
+│       │                        Slots / Log / RunSetup / Settings
+│       ├── Views/               各页面 + DataMatrixGrid / LongTermMatrixGrid /
+│       │                        SlotSheetView / 各种面板窗口
+│       ├── Services/            SelfUpdater（应用内自动更新）
+│       ├── Strings/             zh-CN / en-US 界面字符串
+│       ├── Web/sheet/           x-spreadsheet（离线打包的电子表格引擎）
+│       └── MainWindow.xaml      顶栏 + 左侧分组导航 + 内容区 + 状态栏
+├── build/
+│   ├── package-self-contained.ps1   出包（dotnet publish + 打 zip）
+│   └── publish-release.ps1          发 Release（GitHub + Gitee，单渠道失败不阻断）
+├── setting/
 │   ├── 工位对应表.csv
-│   └── TestConfig/              测试方案目录（一级=方案，二级=传感器型号）
-│       └── M30测试/             方案：M30 压力传感器测试
-│           ├── Sample.ini
-│           ├── M30-HPT-HP-M1.1-M3.0-G20.ini
-│           ├── M30-HPT-MP-k100-k400-G20.ini
-│           ├── M30-HPT-MP-k47.6-k100-D05.ini
-│           ├── M30-HPT-LP-K11.1-K10-D05.ini
-│           ├── ...              共 20 个传感器型号
-│           └── M10.ini
-├── server/                      多设备总控制台（只读看板，纯标准库 Python + systemd）
-│   ├── station_hub.py           收心跳 / 存 SQLite / 渲染看板（无第三方依赖）
-│   ├── m30-hub.service          systemd 单元模板
-│   ├── deploy.sh                一键部署 / 更新 / 查状态
-│   └── README.md
+│   └── TestConfig/              测试方案目录（根目录 + 一层子目录都算方案）
+│       └── M30测试/             20 个传感器型号 ini
+├── samples/setting/             初始配置模板（构建时复制到 bin/setting/）
+│   ├── Command.ini              指令字典（多型号 SCPI / 串口模板）
+│   ├── Setting.ini              设备地址 + 后端 SIM/HW + 偏好
+│   ├── TestConfig/              方案模板
+│   └── 工位对应表.csv
+├── docs/                        架构说明 / 测试流程 / 万用表自动测试方案
+├── server/                      【已废弃】旧多设备总控制台（Python + systemd），仅存档
 └── M30TestApp.V2.sln
 ```
+
+## 界面结构
+
+主框架：顶栏 52px + 左侧 168px 分组导航 + 底部状态栏 28px。启动落在**工位表**页。
+
+| 分组 | 页面 |
+| --- | --- |
+| 测试任务 | 自动测试 / 长期稳定性 / 快速测试 / 手动调试 |
+| 生产管理 | 工位表 / 运行日志 |
+| 系统 | 系统配置（方案 / 接口设置 / 温度采集 / 气路与参数 / 压力指令 / 设备 / 指令 / 工位 / 测试流程 / 版本信息 / 系统设置） |
+
+点测试任务里的任一项会开**独立任务窗口**并隐藏主窗（主窗留在工位表），关掉任务窗才恢复。运行中禁止切页、改配置。
+
+标题栏右侧有设备模式徽标：`SIM 模拟`（琥珀）/ `真实设备`（绿色）。
+
+## 支持设备
+
+| 类型 | 型号 | 协议 |
+| --- | --- | --- |
+| 压力控制器 | FLUKE-7250 / FLUKE-6270 / WIKA-CPC8000 | GPIB (VISA) |
+| 烘箱 | GWSEBWT1670 / GWNMC2000 | RS-232 串口 |
+| 数字万用表 / 切换单元 | Keysight-34970A / Keysight-DAQ973A | **GPIB 或 USB** (VISA) |
+| 采集卡 | M30-DAC | RS-232 串口 (Modbus) |
+| 电源 | ADCMT-6146 | GPIB (VISA) |
+| 通道板卡 | Board | RS-232 串口 |
+
+**DAQ973A 两种接法**（配置 → 设备 → DAQ973A）：
+
+- GPIB：总线下拉选 `GPIB0`~`GPIB3`，地址号填 `12` → `GPIB0::12::INSTR`
+- USB：总线选 `USB0`，「VISA 地址」列直接粘整串 → `USB0::0x2A8D::0x8601::MY59018500::0::INSTR`
+- 「扫描仪器」按钮会自动枚举 GPIB + USB 上的仪器，识别到 973A 填入空地址（不覆盖手填值）
+
+所有设备支持 SIM（模拟）和 HW（真实硬件）两种后端，在「配置 → 系统设置 → 行为」手动切换（需管理员密码），**不会因硬件失败自动转 SIM**。
+
+## 工位表
+
+工位表用**电子表格控件**（x-spreadsheet，离线打包在 `Web/sheet/`，MIT 许可）：
+
+- Excel 式：单元格选中 / 双击编辑 / 右键菜单 / 行列标尺
+- `Ctrl+C` / `Ctrl+V`：从 Excel 复制一片直接粘贴，行列按原样铺开
+- `Ctrl+D` 向下填充 / `Ctrl+R` 向右填充，带智能递增（`Slot1 → Slot2`、`#1_1 → #1_2`）
+- 工位列（A 列）锁定为主键，粘贴和填充都跳过
+- 改完 350ms 自动落盘
+
+**兼容模式**：机器没装 Microsoft Edge WebView2 运行时时，程序自动切到 WPF 兼容表格 —— 14 列照常显示、可直接改、改完照样保存，只是没有整片粘贴和拖动填充。装好运行时重启即恢复完整功能。
+
+数据安全闸门（三次事故后加的）：读回全空 / 序列号大面积清空 / 序列号变成工位号 → 拒绝回写。
 
 ## 内置传感器型号（20 个）
 
@@ -70,27 +131,7 @@ M30TestApp.V2/
 
 每个型号均包含完整的性能指标限值（Offset / Span / Linearity / TCO / TCS / TCR / THO / THS / PressureHysteresis / CT）。
 
-## 运行
-
-```powershell
-dotnet build M30TestApp.V2.sln
-dotnet run --project src/M30TestApp.Wpf/M30TestApp.Wpf.csproj
-```
-
-输出 EXE：`src/M30TestApp.Wpf/bin/Debug/net8.0-windows/M30TestApp.V2.exe`
-
-## 支持设备
-
-| 类型 | 型号 | 协议 |
-| --- | --- | --- |
-| 压力控制器 | FLUKE-7250 / FLUKE-6270 / WIKA-CPC8000 | GPIB (VISA) |
-| 烘箱 | GWSEBWT1670 / GWNMC2000 | RS-232 串口 |
-| 数字万用表/切换单元 | Keysight-34970A / Keysight-DAQ973A | GPIB (VISA) |
-| 采集卡 | M30-DAC | RS-232 串口 (Modbus) |
-| 电源 | ADCMT-6146 | GPIB (VISA) |
-| 通道板卡 | Board | RS-232 串口 |
-
-所有设备支持 SIM（模拟）和 HW（真实硬件）两种后端，在 `Setting.ini` 的 `[DefaultLoadClass]` 中切换。
+**方案管理**：`TestConfig` 下根目录和一层子目录的 `*.ini` 都是方案，界面用单一「方案」下拉（显示「文件夹/型号」）。新建方案会立刻落盘，建完自动出现在自动测试的下拉里。
 
 ## TaskScript 语法
 
@@ -98,144 +139,116 @@ dotnet run --project src/M30TestApp.Wpf/M30TestApp.Wpf.csproj
 模块:动作[,参数1[,参数2...]]|模块:动作...
 ```
 
-内置模块：
-
 | 模块 | 动作 | 说明 |
 | --- | --- | --- |
 | `Initial` | `Pressure` / `Temp` / `Board` / `DMM` / `CommuTest` | 设备初始化 / 通讯自检 |
 | `DAQ` | `ClearData` / `TestType,<type>` / `Down` | 清空采集矩阵 / 标记类型 / 下电 |
-| `TP` | `SetPressurePoint,<idx>` / `SetTempPoint,<idx>` / `Vent` / `ReturnRoomTemp` / `StopTemp` | 测试点切换（支持表压/绝压/差压自动切换） |
+| `TP` | `SetPressurePoint,<idx>` / `SetTempPoint,<idx>` / `Vent` / `ReturnRoomTemp` / `StopTemp` | 测试点切换（表压/绝压/差压自动切换） |
 | `Read` | `R` / `UT` / `Usign` / `Usource` / `Isource` / `DMMSample` | 按工位采样并写入矩阵 |
-| `Run` | `PerformanceTest` | 完整性能测试流程（温度×压力×工位全自动） |
+| `Run` | `PerformanceTest` | 完整性能测试流程（温度 × 压力 × 工位全自动） |
 | `Save` | `TestData` | 导出 CSV |
 | `Cal` | `Test` | 指标计算（Offset/Span/NL/TCO/TCS/TCR/THO/THS/PH/TCT） |
 
 ## 功能特性
 
-- **实时测试界面**：工位×测试点数据矩阵、合格/警告/异常统计、实时日志
-- **手动调试**：压力控制、烘箱温控、阀门控制、单工位/批量采集、SCPI 原始指令
-- **方案管理**：方案（一级目录）→ 传感器型号（二级 INI 文件），支持新建/删除/切换
-- **配置编辑**：设备参数、指令模板、工位映射、性能指标限值、系统偏好
-- **压力类型**：支持表压（Gauge）、绝压（Absolute）、差压（Differential），方案级默认 + 单点覆盖
-- **压力值支持小数**：如 47.6 kPa、23.8 kPa、18.05 kPa
-- **深色/亮色主题**：设置页切换，启动时恢复
-- **断点续测**：以**温度点**为单位 —— 程序打开时检测未完成的测试并询问是否继续，
-  续测从该温度点的第一个压力点重新测（需重新保温），该温度点旧数据作废、更早温度点数据保留
-- **设备后端手动切换**：不自动改后端。系统设置里勾「使用 SIM 模拟设备」= 模拟，不勾 = 真机；
-  切换需管理员密码。用 SIM 时数据为模拟值
-- **上报设备 ID（站点标识）**：地址/令牌/间隔内置，只需站点 ID（空则自动生成）和昵称；
-  默认锁定，输入管理员密码（`123..00`）后显示与修改，附「打开在线工作台」按钮
-- **扫码枪录入**：工位序列号批量扫码
+- **自动测试**：温度点 × 压力点 × 工位全自动，顶部阶段行实时显示（保温中 / 加压中 / 保压中 / 采集中）+ 大号进度百分比
+- **长期稳定性测试**：独立 60 工位映射，长时间连续采集
+- **快速测试**：Usig 三压点（0/50/100%）+ Span/NL 判定，不开烘箱
+- **手动调试**：压力控制、烘箱温控、阀门、单工位/批量采集、1KHz 频率测试、973 通道直测
+- **万用表自动测试**：3 台 DAQ973A（GPIB 或 USB）× 每台 18 工位 = 54 工位可选；
+  每温度点顺序为 断电 → 测电阻 → 上电 → 正扫压 → 反扫压 → 断电 → 读温度
+- **压力类型**：表压 / 绝压 / 差压，方案级默认 + 单点覆盖；压力值支持小数（47.6 kPa）
+- **断点续测**：以温度点为单位，续测从该温度点第一个压力点重测（更早温度点数据保留）
+- **主题**：深色 / 浅色一键切换，默认深色；全部颜色集中在 `Themes/Dark.xaml` + `Light.xaml`
+- **扫码枪录入**：「配置 → 工位」页支持工位序列号批量扫码录入
 - **最多 256 工位**
+- **应用内自动更新**：GitHub 优先、Gitee 备用
 
-## 当前进度
+## 发版流程
 
-- ✅ WPF MVVM 架构重写（从 WinForms ASLab 迁移）
-- ✅ 配置加载层（INI/CSV）
-- ✅ 设备抽象层 + SIM 模拟 + HW 真实驱动（VISA/串口）
-- ✅ TaskScript 解释器 + 全部内置 Action
-- ✅ `Run:PerformanceTest` 完整自动测试流程
-- ✅ `DataMatrix` 实时更新 + CSV 导出
-- ✅ 指标计算 `MetricsCalculator`（10 项指标）
-- ✅ 20 个传感器型号方案（从旧版 SensorProfile.xml 迁移）
-- ✅ 方案两级目录结构（方案文件夹 → 传感器型号）
-- ✅ 手动调试页（压力/温度/阀门/采集/SCPI）
-- ✅ 配置编辑页（方案/指标限值/参数控制/设备/指令/工位/测试流程/系统设置）
-- ✅ 深色主题 + 主题持久化
-- ✅ 续测/断点恢复
-- ✅ 运行前方案确认 + 扫码枪
-- ✅ 全局异常捕获（不崩溃）
-- ✅ 快速测试（Usig 三压点 + Span/NL 判定）
-- ✅ 应用内自动更新（GitHub 优先、Gitee 备用，下载替换重启）
-- ✅ Git 双远程镜像（GitHub + Gitee）
+版本号单一来源：`Directory.Build.props` 的 `<Version>`（csproj 不重复声明）。
 
-### 2026-10-13
+```powershell
+# 1. 改版本号（Directory.Build.props）+ build/publish-release.ps1 里的 $releaseNotes
+# 2. 提交并打 tag
+git add -A; git commit -m "vX.Y.Z: ..."
+git tag -a vX.Y.Z -m "vX.Y.Z: ..."
 
-- ✅ 测试矩阵支持手工编辑：序列号可改、单击即进编辑、回车跳到下一个可编辑格
-- ✅ 运行方案窗口支持**勾选不连续工位**（如 1-8、10-16），勾选格支持拖动多选、快捷分组自适应步长
-- ✅ 顶部新增「工位」页签：独立的**无扫码工位页**（可输入数量、显示表格，三种测试共用）
-- ✅ 深色主题全面适配：视图 238 处画刷引用改为动态资源、修好「切了不生效」（ThemeHelper 按文件名匹配字典）、按 WCAG 2.1 提对比度
-- ✅ 手动调试页「读取数据」按钮组位置错位修复；通道选择与读取数据合并为一个分类
-- ✅ 多设备管理（第一期）：服务器**总控制台只读看板**（`server/`，纯标准库 + systemd 一键部署）
-      + 设备端**「站点标识」**（录入唯一 ID / 控制台地址 / 令牌并上报，离线优先不阻塞测试），已端到端跑通
-- ✅ **上报设备 ID（站点标识）**改到「配置 → 系统设置」**第一屏**（原来压在页面底部要滚动才看得到），
-      并加**管理员密码锁**：默认锁定，要改先输密码（默认 `123..00`，可在 `Setting.ini` 的
-      `[Station] AdminPassword` 覆盖）；解锁只在本次运行有效，重启自动上锁
-- ✅ 运行方案窗口工位勾选格拖动选择加固：加**鼠标捕获**（拖到格子外面不断线）+ **命中测试**
-      （快速从 1 拖到 9 不再漏掉中间几格），拖动中只记账、松手统一重建预览表（原来每勾一格重建一次，卡）
-- ✅ **总控制台第二期**：页面改**浅色**（右上角可切深色，localStorage 记住）；设备卡片可**点开看详情**
-      （基本信息 / 测试信息 / 工位明细 / 指标判定 / 心跳历史）；**导出数据** —— 工位明细 CSV、
-      心跳历史 CSV、完整快照 JSON。上位机上报扩展了型号 / 批次 / 温度点 / 压力点 / 开始时间 /
-      已运行 / 工位明细，明细**变化时才发**（指纹去重，256 工位不会每 5 秒重发）
-- ✅ **断点续测改成「温度点」粒度**：程序一打开就检测未完成的测试，弹窗问是否继续并让用户
-      输入该温度点重新测试前的**保温时长**；续测从该温度点的**第一个压力点重测**，
-      该温度点已测数据作废，更早温度点的数据保留（例：停在 T2 的 P3 → 从 T2 的 P0 重来，T1 保留）
-- ✅ **修好横向滚动条塌成小点**：主题里的 ScrollBar 样式在基础 setter 里写死了 `Width=10`，
-      横向条的"长度"就是它的 Width —— 于是整条被压成 10px 的小疙瘩，看着像"只有中间一个点"、
-      还点不着。改成尺寸只按方向设（宽度只在 Vertical 触发器里给、高度只在 Horizontal 里给），
-      顶部同步滚动条与表格底部滚动条同时恢复正常
-- ✅ 测试完成弹**明显的完成窗**：测试方案 / 传感器型号 / **启动时间** / **完成时间** /
-      **测试用时** / 数据目录 + 工位统计（合格·警告·异常），带「打开数据目录」按钮
-- ✅ **设备后端改为手动切换**：取消硬件失败自动转 SIM（防止现场以为测了真机其实在跑模拟）。
-      系统设置里用「使用 SIM 模拟设备」勾选框手动选择，**需管理员密码解锁**；真实设备连接失败直接报错
-      （例如 VISA `HRESULT = 80040012` = 找不到 VISA 资源，即没装 VISA 运行时 / GPIB 卡 / 地址写错）
-- ✅ **上报设置不再手填**：控制台地址、令牌、上报间隔全部内置于程序；界面只留**站点 ID**（空则按电脑自动
-      生成稳定 ID）和**显示名称**（昵称，可改），并提供「打开在线工作台」按钮直接跳转总控制台；
-      新装设备默认启用上报
-- ✅ **「方案」提到顶部一级导航**：方案编辑（温度点 / 压力点 / 判定限值）现场用得最多，
-      从配置中心里提出来，与「自动测试 / 长期稳定性测试 / 快速测试 / 手动调试 / 工位 / 日志 / 配置」
-      并列在顶部页签条最左侧；高亮互斥——在配置中心切到别的节（如系统设置）时高亮自动还给「配置」
-- ✅ **工位页三处修复（v1.2.43）**：「选择运行方案 → 工位」的**起始工位 / 所需工位不再只能填 1**
-      （数字框逐字符回写，输入中间态被上限 clamp 夹成 256，连带把工位数量压成 1、勾选格只剩 1 个）；
-      **起始板卡 / 起始板卡工位**手填值不再被起始工位推导覆盖；「选择测试工位」新增**「全不选」**；
-      「起始阀位」改为只读并标注「按工位自动」（阀门恒按工位号推导，原输入框改了不生效）
-- ✅ **v1.2.43 已发版**（2026-10-16）：Gitee Release 已出（含自包含 zip），
-      总控制台下载页 http://54.206.27.158/download 已列出 v1.2.43 与历史版本
+# 3. 先推仓库（顺序不能颠倒：先 main + tag，再发 Release）
+git push gitee main; git push gitee vX.Y.Z
+git push origin main; git push origin vX.Y.Z
 
-### 常见错误
+# 4. 出包 + 发 Release（脚本读 Directory.Build.props 的版本号，上传 zip 到两个平台）
+powershell -File build/publish-release.ps1
+```
 
-| 报错 | 含义 / 处理 |
+注意事项：
+
+- **先推 tag 再发 Release**。GitHub Release API 在 tag 不存在时会按默认分支 HEAD 自动建 tag，
+  导致 Release 指向旧 commit。
+- 出包前先删掉 `artifacts/release/publish-win-x64`（脚本会重建，残留文件会混进包里）。
+- 所有 `.ps1` 必须存成 **UTF-8 with BOM**，否则 PS 5.1 按 GBK 解码中文注释会报「意外的标记 }」。
+- 本机 GitHub 推送走 Clash（`127.0.0.1:7897`）；Clash 不通时改用直连，并清掉环境代理变量。
+- 两个渠道的令牌分别放在 `artifacts/.reltok_gh`、`artifacts/.reltok_gitee`（已 gitignore）。
+
+## 常见问题
+
+| 现象 | 原因 / 处理 |
 | --- | --- |
-| `HRESULT = 80040012` | VISA 找不到资源：GPIB/VISA 驱动没装、仪器没上电、地址写错。看**顶栏设备模式徽标**是否显示「真实设备」，是则改成 SIM 或在配置里接好真机 |
-| `RunLongTermStabilityTest: HRESULT = 80040012` | 同上，发生在长期稳定性测试设定压力点时 |
+| `HRESULT = 80040012` | VISA 找不到资源：驱动没装、仪器没上电、地址写错。看顶栏徽标是「真实设备」还是「SIM 模拟」 |
+| USB 接的 973 一发指令就报错 | v1.2.53 已修（VISA 终止符未使能）。升级到最新版 |
+| 工位表区域只显示一行提示 | 没装 WebView2 运行时，已切兼容表格（v1.2.54 起）；装运行时后重启恢复完整功能 |
+| 新建的方案在自动测试下拉里没有 | v1.2.52 已修（新建未落盘）；升级后重新新建一次 |
+| 深色主题下工位表是白板 | v1.2.50 已修（canvas 颜色跟随主题） |
 
-> **设备模式徽标**：标题栏右侧显示 `SIM 模拟`（琥珀色）或 `真实设备`（绿色），一眼可辨。
-> 换模式走「配置 → 系统设置 → 行为 → 使用 SIM 模拟设备」，不需要密码。
+报错时优先看 `log\run-日期.log`：设备相关的行会带 `DMM` / `VISA` / `设备错误队列：` 前缀。
 
-## 源码仓库
+## 更新日志
+
+### v1.2.54（2026-11-30）
+- 没装 WebView2 运行时的机器，工位表自动降级为兼容表格（能看能改能保存）
+
+### v1.2.53（2026-11-30）
+- 修复 USB 接法的 973 一发指令就报错：VISA 会话显式设置终止符（GPIB 靠 EOI，USB 没有）
+- 采集失败时日志附带设备自己的 SCPI 错误队列（`SYST:ERR?`）
+
+### v1.2.52（2026-11-30）
+- 修复新建方案未落盘，自动测试下拉里看不到新方案
+- 修复子文件夹里的方案删不掉
+
+### v1.2.51（2026-11-27）
+- DAQ973A 支持 USB 接法：总线下拉新增 `USB0`，VISA 地址可直接粘贴整串
+- 「扫描 GPIB」改名「扫描仪器」，同时枚举 GPIB 和 USB
+
+### v1.2.50（2026-11-27）
+- 深色主题下工位表不再是白板：单元格 / 行列标题 / 网格线 / 滚动条全部跟随主题
+- 程序里切深浅色，工位表自动重载换肤，数据不丢
+
+### v1.2.49（2026-11-26）
+- 工位表换成电子表格控件（x-spreadsheet）：Excel 式编辑、Ctrl+C/V 批量粘贴、Ctrl+D/R 智能递增
+- 数据安全闸门：读回全空 / 序列号大面积清空 / 序列号变成工位号 → 拒绝回写
+
+### v1.2.48（2026-11-25）
+- 测试进度按「温度点 × 每温度点采集点」实际推进，不再固定 100%
+- 方案可勾选「测试回差」：3 个压力点跑 5 个点
+- 采集方式（电路板 / 万用表）移到「配置 → 系统设置 → 行为」
+
+更早的版本见 [Releases](https://github.com/a534686350/M30TestApp/releases)。
+
+## 源码仓库 / 下载
 
 - GitHub: https://github.com/a534686350/M30TestApp
-- Gitee: https://gitee.com/hl515/m30-test-app
+- Gitee: https://gitee.com/hl515/m30-test-app （**现场主力分发渠道**，多数现场环境只有 Gitee 能通）
 
-## 在线地址
+安装包在各自仓库的 Release 附件里：`M30TestApp.V2-vX.Y.Z-win-x64-self-contained.zip`（约 65 MB，含 .NET 8 运行时）。
 
-- 总控制台：http://54.206.27.158/  （登录 `admin` / `123..00`，已改为自带登录页）
-- **程序下载页**：http://54.206.27.158/download  —— 列出全部版本，倒序排列，最新版标「最新」，
-  点「下载」直接拿自包含 zip。加历史版本：把 zip 丢进 `artifacts/release/` 后跑 `bash server/deploy.sh`
-- 域名 `m30.hl888.cn`：**待加 DNS A 记录指向 `54.206.27.158`**（服务端已就绪、不校验 Host，
-  加完即可直接访问）。目前该域名在 Cloudflare 且指向 CF 的 CDN IP，还没指向本服务器。
-  步骤见 `server/README.md` 的「绑定域名」章节。
+> 旧的总控制台（`54.206.27.158`，`server/` 目录那套）已于 2026-10-20 停用，服务器重装后不再部署，代码保留归档。
+> 程序内的「站点标识 / 上报」功能代码仍在，将来接新接收端时只需配站点标识和上报地址。
 
 ## 待办
 
-- [ ] 指令模板编辑写回 `Command.ini`
+- [ ] 指令模板编辑写回 `Command.ini`（当前部分型号仍走内置模板）
 - [ ] 流程开关绑定到实际测试逻辑
-- [ ] HW 真实设备联调测试
-- [ ] 总控制台：加**设备删除**接口 + 页面按钮（当前清下线设备只能 SSH 进服务器改 SQLite）
-- [ ] 总控制台第二期：历史数据 / 报表归档（远程控制需另立「指令下发 → 上位机本地安全校验 → 回执」）
-- [ ] gitee 检查更新偶发 `403 Forbidden`（限流）——现场只有 gitee 能通时会「检查更新失败」
-- [x] ~~发布 v1.2.42：打 tag → 出包 → 建 Gitee/GitHub Release 并上传 zip~~
-      Gitee 已完成；**GitHub 未发**（本机网络到 github.com 被代理拒 502、SSH 无密钥），
-      网络恢复后补：`git push origin main --follow-tags` + 设 `GH_TOKEN` 跑
-      `build/publish-release.ps1 -SkipBuild`（脚本已改为单渠道失败不阻断另一渠道）
-- [x] ~~发布 v1.2.43：工位页修复~~（tag + Gitee Release + GitHub Release + 下载页）
-- [ ] **GitHub 补推 + tag 修正**：v1.2.43 的 GitHub Release 已发出、zip 正确，但本机
-      **git 协议到 github.com 被代理拒 502**（只有 `api.github.com` 通），`main` 与 tag 都没推上去。
-      后果：GitHub 上的 `v1.2.43` tag 被 Release API 按**旧 HEAD `c571841`** 建了，指向的不是本次 commit。
-      网络恢复后补（顺序不能颠倒）：
-      ```
-      git push origin main
-      git push origin :refs/tags/v1.2.43     # 删掉 API 自动建的那个
-      git push origin v1.2.43                # 重新推本地 annotated tag（→ 7f917a8）
-      ```
-      v1.2.42 及更早的 GitHub 补推同样待办（见上一条）。
+- [ ] HW 真实设备全流程联调（973 USB / GPIB 双接法都要过一遍）
+- [ ] Gitee 检查更新偶发 `403 Forbidden`（限流），现场只有 Gitee 能通时会提示「检查更新失败」
+- [ ] 兼容表格补齐整片粘贴（当前只能逐格改）
