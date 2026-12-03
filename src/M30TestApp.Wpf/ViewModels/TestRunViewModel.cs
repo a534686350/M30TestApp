@@ -978,6 +978,28 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         AppLog.Info("Run", $"测试完成弹窗已确认：{startedAt:HH:mm:ss} → {finishedAt:HH:mm:ss}，用时 {durationText}");
     }
 
+    /// <summary>弹设备预检窗口；返回 true 表示用户确认继续。</summary>
+    private bool RunPreflight()
+    {
+        try
+        {
+            var owner = Application.Current.Windows
+                .OfType<Window>()
+                .FirstOrDefault(w => w.IsActive)
+                ?? Application.Current.MainWindow;
+
+            var win = new PreflightWindow(_session, _session.Context.Settings) { Owner = owner };
+            var result = win.ShowDialog();
+            return result == true && win.Proceed;
+        }
+        catch (Exception ex)
+        {
+            // 预检窗口自身出问题不能挡住开工
+            AppLog.Warn("Run", $"设备预检窗口异常，跳过预检直接开始：{ex.Message}");
+            return true;
+        }
+    }
+
     private async Task RunAsync()
     {
         ClaimRunPage();
@@ -1013,6 +1035,16 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         if (ok != true)
         {
             Status = "已取消（未启动）";
+            return;
+        }
+
+        // 设备预检必须放在「选择运行方案」**应用之后**：此时 Setting.ini 里的
+        // AutoTestMode / UsePressure / UseOven 已经是本轮的取值，预检才知道
+        // 该不该去连电路板和 DAC。以前预检在点「开始」那一步，读的是上一轮配置，
+        // 万用表方案会被误报「电路板连接失败（COM3）」。
+        if (!RunPreflight())
+        {
+            Status = "已取消（设备预检未通过）";
             return;
         }
 

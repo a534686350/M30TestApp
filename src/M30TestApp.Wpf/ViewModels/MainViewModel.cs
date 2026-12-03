@@ -590,9 +590,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         if (SelectedNavKey != "Test") return;
 
-        // 开始前先做一轮设备连通性预检（压力控制器 / 烘箱 / 本轮用到的 973 / 电路板 / DAC）。
-        // 有失败项时窗口会给「仍然开始」选项，不硬拦 —— 现场有时要先跑起来再查线。
-        if (!RunPreflight()) return;
+        // 设备连通性预检：
+        //   快速测试不经过「选择运行方案」窗口，预检只能在这里做；
+        //   自动/长期测试的预检放在 TestRunViewModel.RunAsync 里 —— 必须等
+        //   「选择运行方案」把本轮模式写进 Setting.ini 之后再测，否则读的是上一轮
+        //   配置（万用表方案会被误报「电路板连接失败」）。
+        if (TestMode == "Quick" && !RunPreflight()) return;
 
         if (TestMode == "Quick")
         {

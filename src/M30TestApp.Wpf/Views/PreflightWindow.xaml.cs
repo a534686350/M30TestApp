@@ -145,8 +145,7 @@ public partial class PreflightWindow : Window
     private List<(PreflightItemVm Item, Func<Task<string?>> Run)> BuildChecks()
     {
         var list = new List<(PreflightItemVm, Func<Task<string?>>)>();
-        var dmmMode = _settings.Get("Slots", "AutoTestMode", "Board")
-            .Equals("Dmm", StringComparison.OrdinalIgnoreCase);
+        var dmmMode = IsDmmAutoTestMode();
         var useOven = ReadBool("UseOven", true);
         var usePressure = ReadBool("UsePressure", true);
 
@@ -201,6 +200,24 @@ public partial class PreflightWindow : Window
 
     private bool ReadBool(string key, bool fallback) =>
         bool.TryParse(_settings.Get("Slots", key, ""), out var v) ? v : fallback;
+
+    /// <summary>
+    /// 本轮是不是万用表自动测试 —— 决定要不要检测电路板 / DAC 板卡。
+    ///
+    /// 优先读 <c>[Slots] AutoTestMode</c>（运行方案窗口点「应用」时写入）。
+    /// 没写过这个键（老配置、或者没经过那个窗口）时**按方案脚本兜底判断**：
+    /// 万用表方案的 TaskScript 是 <c>Run:DmmAutoTest</c>，这种方案根本不碰电路板，
+    /// 以前一律默认 Board，导致万用表方案也去连 COM3 上的电路板，报「连接失败」。
+    /// </summary>
+    private bool IsDmmAutoTestMode()
+    {
+        var mode = (_settings.Get("Slots", "AutoTestMode", "") ?? "").Trim();
+        if (mode.Equals("Dmm", StringComparison.OrdinalIgnoreCase)) return true;
+        if (mode.Equals("Board", StringComparison.OrdinalIgnoreCase)) return false;
+
+        var script = _session.Plan.TaskScript ?? "";
+        return script.Contains("Run:DmmAutoTest", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>本轮不检测的设备（显示在列表里标「未启用」）。</summary>
     private readonly List<PreflightItemVm> _skipped = new();
