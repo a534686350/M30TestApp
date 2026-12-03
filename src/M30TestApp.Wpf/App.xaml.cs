@@ -625,6 +625,27 @@ public partial class App : Application
             pfTimer.Start();
         }
 
+        // 缺 WebView2 提示窗自检：--shot-webview2
+        if (e.Args.Contains("--shot-webview2"))
+        {
+            win.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var w = new Views.WebView2PromptWindow { Owner = win };
+                w.Show();
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+
+            var wvTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            wvTimer.Tick += (_, _) =>
+            {
+                wvTimer.Stop();
+                var target = Application.Current.Windows.OfType<Views.WebView2PromptWindow>().FirstOrDefault();
+                if (target is not null)
+                    CaptureWindow(target, Path.Combine(AppPaths.BaseDir, "shot-webview2.png"));
+                Application.Current.Shutdown();
+            };
+            wvTimer.Start();
+        }
+
         // 工位数量自动落盘自检：--regen-slots=54
         // 设数量 → SlotCount setter → RegenerateSlots → 自动保存 CSV/ini/session。
         foreach (var a in e.Args)

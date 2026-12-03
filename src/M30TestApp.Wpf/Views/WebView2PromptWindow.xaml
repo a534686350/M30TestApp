@@ -1,0 +1,61 @@
+<Window x:Class="M30TestApp.Wpf.Views.WebView2PromptWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="缺少表格控件运行时"
+        Width="480" SizeToContent="Height"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBrush}"
+        FontSize="12.5">
+    <Border Background="{DynamicResource SurfaceBrush}" Padding="20,18,20,16">
+        <StackPanel>
+            <!-- 标题 -->
+            <StackPanel Orientation="Horizontal">
+                <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                         Fill="{DynamicResource WarnBrush}" Margin="0,0,8,0"/>
+                <TextBlock Text="本机缺少表格控件运行时（WebView2）"
+                           FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- 说明 -->
+            <TextBlock Margin="16,12,0,0" TextWrapping="Wrap" LineHeight="20"
+                       Foreground="{DynamicResource TextBrush}">
+                工位表现在用的是<Run FontWeight="SemiBold">兼容表格</Run>：能看、能改、改完自动保存，
+                但没有 Excel 式整片粘贴和拖动填充。
+            </TextBlock>
+
+            <TextBlock Margin="16,8,0,0" TextWrapping="Wrap" LineHeight="20"
+                       Foreground="{DynamicResource TextBrush}">
+                装上 Microsoft Edge WebView2 运行时并重启程序，工位表就恢复成电子表格。
+            </TextBlock>
+
+            <!-- 下载地址（可选中复制） -->
+            <TextBlock Margin="16,14,0,4" Text="下载地址"
+                       Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+            <TextBox x:Name="UrlBox" Margin="16,0,0,0" IsReadOnly="True"
+                     FontFamily="Consolas" FontSize="11.5"
+                     Background="{DynamicResource BgBrush}"
+                     Foreground="{DynamicResource TextBrush}"
+                     BorderBrush="{DynamicResource BorderBrush}"
+                     Padding="8,6"/>
+
+            <TextBlock Margin="16,8,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedBrush}" FontSize="11">
+                Windows 10 1803 以上 / Windows 11 一般自带；缺的多是精简系统或关了 Edge 更新的机器。
+            </TextBlock>
+
+            <!-- 按钮 -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <Button x:Name="OpenButton" Content="打开下载页"
+                        Style="{StaticResource PrimaryButton}"
+                        MinWidth="104" Padding="14,0" Height="30"
+                        Click="OnOpenClick"/>
+                <Button Content="以后再说" Style="{StaticResource GhostButton}"
+                        MinWidth="88" Padding="14,0" Height="30" Margin="8,0,0,0"
+                        Click="OnLaterClick"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

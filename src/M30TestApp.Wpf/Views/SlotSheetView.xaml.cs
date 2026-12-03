@@ -198,6 +198,68 @@ public partial class SlotSheetView : UserControl
         if (_lastRows is not null) LoadFallbackRows(_lastRows);
 
         AppLog.Warn("Sheet", $"已切换兼容表格（原因：{reason}）");
+
+        // 只在真的缺 WebView2 时提示（页面文件缺失等其它异常不弹，免得误导去装运行时）
+        if (reason.Contains("WebView2", StringComparison.OrdinalIgnoreCase))
+            PromptWebView2Once();
+    }
+
+    /// <summary>「已经提示过哪个版本」的标记文件。不写 Setting.ini ——
+    /// 那份是运行期共享的内存副本，View 层去 Save 会把别人没落盘的改动覆盖掉。</summary>
+    private static string PromptStampPath =>
+        Path.Combine(AppPaths.SettingDir, "webview2-prompted.txt");
+
+    /// <summary>
+    /// 缺 WebView2 时弹一次下载提示。**每个程序版本只弹一次**（升级后会再弹一次），
+    /// 免得同一台机器每次开机都拦一道；装好运行时后检测直接通过，根本走不到这里。
+    /// </summary>
+    private static void PromptWebView2Once()
+    {
+        try
+        {
+            var version = typeof(SlotSheetView).Assembly.GetName().Version?.ToString() ?? "";
+
+            var stamp = "";
+            try
+            {
+                if (File.Exists(PromptStampPath)) stamp = File.ReadAllText(PromptStampPath).Trim();
+            }
+            catch { /* 读不到就当没提示过 */ }
+
+            if (version.Length > 0 && string.Equals(stamp, version, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            // 延后 1.5 秒：等主窗口出来再弹，别在启动阶段挡在前面看着像卡死
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                try
+                {
+                    var owner = Application.Current?.MainWindow;
+                    WebView2PromptWindow.Prompt(owner is { IsLoaded: true } ? owner : null);
+
+                    try
+                    {
+                        Directory.CreateDirectory(AppPaths.SettingDir);
+                        File.WriteAllText(PromptStampPath, version);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("Sheet", $"记录 WebView2 提示状态失败：{ex.Message}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("Sheet", $"WebView2 提示窗异常：{ex.Message}");
+                }
+            };
+            timer.Start();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Sheet", $"WebView2 提示流程失败：{ex.Message}");
+        }
     }
 
     private void LoadFallbackRows(IReadOnlyList<SlotSheetRow> rows)
