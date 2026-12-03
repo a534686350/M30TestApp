@@ -1,7 +1,11 @@
 ﻿param(
     [string]$Version = "",
     [string]$Runtime = "win-x64",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # 默认只发 1.9 MB 的精简包 —— Gitee 附件配额 1 GB，完整包 65 MB 撑不了几版。
+    # 有新机器要装机、需要完整包时再加这个开关：
+    #   publish-release.ps1 -WithFull
+    [switch]$WithFull
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,17 +32,22 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 
 $releaseRoot = Join-Path $root "artifacts\release"
 $zipPath = Join-Path $releaseRoot "M30TestApp.V2-v$Version-$Runtime-self-contained.zip"
-# 精简包（framework-dependent，约 2 MB）：目标机装过一次 .NET 8 桌面运行时就够。
-# 两个包都发，现场新机器下完整包、老机器下小包。
+# 精简包（framework-dependent，约 1.9 MB）：目标机装过一次 .NET 8 桌面运行时就够。
+# **默认只发这个** —— 完整包 65 MB，Gitee 1 GB 配额扛不住每版都发。
 $zipPathFramework = Join-Path $releaseRoot "M30TestApp.V2-v$Version-$Runtime-framework.zip"
 
 if (-not $SkipBuild) {
-    & (Join-Path $PSScriptRoot "package-self-contained.ps1") -Runtime $Runtime
     & (Join-Path $PSScriptRoot "package-framework.ps1") -Runtime $Runtime
+    if ($WithFull) {
+        & (Join-Path $PSScriptRoot "package-self-contained.ps1") -Runtime $Runtime
+    }
 }
 
-if (-not (Test-Path -LiteralPath $zipPath)) {
-    throw "Release zip not found: $zipPath"
+if (-not (Test-Path -LiteralPath $zipPathFramework)) {
+    throw "精简包不存在：$zipPathFramework"
+}
+if ($WithFull -and -not (Test-Path -LiteralPath $zipPath)) {
+    throw "指定了 -WithFull，但完整包不存在：$zipPath"
 }
 
 $ghToken = $env:GH_TOKEN
@@ -349,19 +358,22 @@ $tag = "v$Version"
 $title = "M30TestApp V2 v$Version"
 
 Write-Host "Publishing $title ..."
-Write-Host "Zip: $zipPath"
-Write-Host "Zip: $zipPathFramework"
+Write-Host "Zip: $zipPathFramework（精简包，默认发布）"
+if ($WithFull) { Write-Host "Zip: $zipPath（完整包）" }
 
-$assets = @($zipPath)
-if (Test-Path -LiteralPath $zipPathFramework) {
-    $assets += $zipPathFramework
-}
-else {
-    Write-Warning "精简包不存在，本次只发完整包：$zipPathFramework"
+$assets = @($zipPathFramework)
+if ($WithFull -and (Test-Path -LiteralPath $zipPath)) {
+    $assets += $zipPath
 }
 
-# GitHub 与 Gitee 互为备份：任一渠道网络不通时只警告，不阻断另一条。
-# 现场多数环境只有 Gitee 能通，所以 Gitee 失败才算整体失败。
+# 现场多数环境只有 Gitee 能通 —— **Gitee 先发**，它失败才算整体失败；
+# GitHub 只做备份渠道，失败只警告不阻断。
+Write-Host ""
+Write-Host "[Gitee] 开始发布 ..."
+Invoke-GiteeRelease -Tag $tag -Title $title -Body $releaseNotes -Files $assets
+
+Write-Host ""
+Write-Host "[GitHub] 开始发布 ..."
 $ghRelease = $null
 try {
     $ghRelease = Invoke-GitHubRelease -Tag $tag -Title $title -Body $releaseNotes -Files $assets
@@ -371,13 +383,11 @@ catch {
     Write-Warning "GitHub 渠道跳过，稍后网络恢复可用同一命令重跑补发（已存在的 release 会复用）。"
 }
 
-Invoke-GiteeRelease -Tag $tag -Title $title -Body $releaseNotes -Files $assets
-
 Write-Host ""
 Write-Host "Done."
+Write-Host "Gitee : https://gitee.com/hl515/m30-test-app/releases/tag/$tag  （现场主力）"
 if ($ghRelease -and $ghRelease.html_url) {
     Write-Host "GitHub: $($ghRelease.html_url)"
 } else {
     Write-Host "GitHub: 未发布（网络不通或未提供 GH_TOKEN）"
 }
-Write-Host "Gitee : https://gitee.com/hl515/m30-test-app/releases/tag/$tag"
