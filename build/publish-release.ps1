@@ -28,9 +28,13 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 
 $releaseRoot = Join-Path $root "artifacts\release"
 $zipPath = Join-Path $releaseRoot "M30TestApp.V2-v$Version-$Runtime-self-contained.zip"
+# 精简包（framework-dependent，约 2 MB）：目标机装过一次 .NET 8 桌面运行时就够。
+# 两个包都发，现场新机器下完整包、老机器下小包。
+$zipPathFramework = Join-Path $releaseRoot "M30TestApp.V2-v$Version-$Runtime-framework.zip"
 
 if (-not $SkipBuild) {
     & (Join-Path $PSScriptRoot "package-self-contained.ps1") -Runtime $Runtime
+    & (Join-Path $PSScriptRoot "package-framework.ps1") -Runtime $Runtime
 }
 
 if (-not (Test-Path -LiteralPath $zipPath)) {
@@ -112,7 +116,7 @@ function Invoke-GitHubRelease {
         [string]$Tag,
         [string]$Title,
         [string]$Body,
-        [string]$ZipFile
+        [string[]]$Files
     )
 
     if ([string]::IsNullOrWhiteSpace($ghToken)) {
@@ -142,43 +146,63 @@ function Invoke-GitHubRelease {
 
     if ($existing -and $existing.id) {
         Write-Host "GitHub release $Tag already exists (id=$($existing.id))."
-        return $existing
+        $release = $existing
+    }
+    else {
+        $payload = @{
+            tag_name = $Tag
+            name     = $Title
+            body     = $Body
+            draft    = $false
+            prerelease = $false
+        } | ConvertTo-Json
+
+        $release = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/a534686350/M30TestApp/releases" `
+            -Headers $headers `
+            -Method Post `
+            -Body $payload `
+            -ContentType "application/json; charset=utf-8"
+
+        Write-Host "Created GitHub release $Tag (id=$($release.id))."
     }
 
-    $payload = @{
-        tag_name = $Tag
-        name     = $Title
-        body     = $Body
-        draft    = $false
-        prerelease = $false
-    } | ConvertTo-Json
+    # 已经有同名资产就跳过（重跑补发时不会重复上传，也不会因为 422 报错中断）
+    $have = @()
+    if ($release.assets) { $have = @($release.assets | ForEach-Object { $_.name }) }
 
-    $release = Invoke-RestMethod `
-        -Uri "https://api.github.com/repos/a534686350/M30TestApp/releases" `
-        -Headers $headers `
-        -Method Post `
-        -Body $payload `
-        -ContentType "application/json; charset=utf-8"
+    foreach ($file in $Files) {
+        if (-not (Test-Path -LiteralPath $file)) {
+            Write-Warning "GitHub: 跳过不存在的文件 $file"
+            continue
+        }
 
-    Write-Host "Created GitHub release $Tag (id=$($release.id))."
+        $assetName = [IO.Path]::GetFileName($file)
+        if ($have -contains $assetName) {
+            Write-Host "GitHub asset 已存在，跳过：$assetName"
+            continue
+        }
 
-    $assetName = [IO.Path]::GetFileName($ZipFile)
-    $uploadUri = "$($release.upload_url -replace '\{\?name,label\}', '')?name=$([Uri]::EscapeDataString($assetName))"
+        $uploadUri = "$($release.upload_url -replace '\{\?name,label\}', '')?name=$([Uri]::EscapeDataString($assetName))"
+        $contentType = "application/octet-stream"
+        if ($assetName -like "*.zip") { $contentType = "application/zip" }
 
-    Invoke-RestMethod `
-        -Uri $uploadUri `
-        -Headers @{
-            Authorization = "Bearer $ghToken"
-            Accept        = "application/vnd.github+json"
-            "X-GitHub-Api-Version" = "2022-11-28"
-            "User-Agent"  = "M30TestApp-release-script"
-            "Content-Type" = "application/zip"
-        } `
-        -Method Post `
-        -InFile $ZipFile `
-        -OutVariable uploadedAsset | Out-Null
+        Invoke-RestMethod `
+            -Uri $uploadUri `
+            -Headers @{
+                Authorization = "Bearer $ghToken"
+                Accept        = "application/vnd.github+json"
+                "X-GitHub-Api-Version" = "2022-11-28"
+                "User-Agent"  = "M30TestApp-release-script"
+                "Content-Type" = $contentType
+            } `
+            -Method Post `
+            -InFile $file `
+            -OutVariable uploadedAsset | Out-Null
 
-    Write-Host "Uploaded GitHub asset: $assetName"
+        Write-Host "Uploaded GitHub asset: $assetName"
+    }
+
     return $release
 }
 
@@ -187,7 +211,7 @@ function Invoke-GiteeRelease {
         [string]$Tag,
         [string]$Title,
         [string]$Body,
-        [string]$ZipFile
+        [string[]]$Files
     )
 
     if ([string]::IsNullOrWhiteSpace($giteeToken)) {
@@ -269,32 +293,56 @@ function Invoke-GiteeRelease {
         }
     }
 
-    $assetName = [IO.Path]::GetFileName($ZipFile)
-    $boundary = "----gitee-release-" + [Guid]::NewGuid().ToString("N")
-    $fileBytes = [IO.File]::ReadAllBytes($ZipFile)
-    $lf = "`r`n"
-    $multipartBytes = New-Object System.Collections.Generic.List[byte]
-
-    function Add-Text([string]$text) {
-        $bytes = [Text.Encoding]::UTF8.GetBytes($text)
-        $multipartBytes.AddRange($bytes)
+    # 已有同名附件就跳过，避免重跑补发时重复上传。
+    # 注意：Gitee 的 GET /releases/{id} 用 access_token 查会 401（接口不接受 query token），
+    # 所以从列表接口里找（Find-GiteeReleaseByTag 返回的项自带 assets）。
+    $have = @()
+    try {
+        $detail = Find-GiteeReleaseByTag
+        if ($detail -and $detail.assets) { $have = @($detail.assets | ForEach-Object { $_.name }) }
+    }
+    catch {
+        Write-Warning "Gitee: 读取已有附件失败，按没有处理：$($_.Exception.Message)"
     }
 
-    Add-Text "--$boundary$lf"
-    Add-Text "Content-Disposition: form-data; name=`"access_token`"$lf$lf$giteeToken$lf"
-    Add-Text "--$boundary$lf"
-    Add-Text "Content-Disposition: form-data; name=`"file`"; filename=`"$assetName`"$lf"
-    Add-Text "Content-Type: application/octet-stream$lf$lf"
-    $multipartBytes.AddRange($fileBytes)
-    Add-Text "$lf--$boundary--$lf"
+    foreach ($file in $Files) {
+        if (-not (Test-Path -LiteralPath $file)) {
+            Write-Warning "Gitee: 跳过不存在的文件 $file"
+            continue
+        }
 
-    Invoke-RestMethod `
-        -Uri "$baseUri/releases/$releaseId/attach_files" `
-        -Method Post `
-        -ContentType "multipart/form-data; boundary=$boundary" `
-        -Body $multipartBytes.ToArray() | Out-Null
+        $assetName = [IO.Path]::GetFileName($file)
+        if ($have -contains $assetName) {
+            Write-Host "Gitee asset 已存在，跳过：$assetName"
+            continue
+        }
 
-    Write-Host "Uploaded Gitee asset: $assetName"
+        $boundary = "----gitee-release-" + [Guid]::NewGuid().ToString("N")
+        $fileBytes = [IO.File]::ReadAllBytes($file)
+        $lf = "`r`n"
+        $multipartBytes = New-Object System.Collections.Generic.List[byte]
+
+        function Add-Text([string]$text) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+            $multipartBytes.AddRange($bytes)
+        }
+
+        Add-Text "--$boundary$lf"
+        Add-Text "Content-Disposition: form-data; name=`"access_token`"$lf$lf$giteeToken$lf"
+        Add-Text "--$boundary$lf"
+        Add-Text "Content-Disposition: form-data; name=`"file`"; filename=`"$assetName`"$lf"
+        Add-Text "Content-Type: application/octet-stream$lf$lf"
+        $multipartBytes.AddRange($fileBytes)
+        Add-Text "$lf--$boundary--$lf"
+
+        Invoke-RestMethod `
+            -Uri "$baseUri/releases/$releaseId/attach_files" `
+            -Method Post `
+            -ContentType "multipart/form-data; boundary=$boundary" `
+            -Body $multipartBytes.ToArray() | Out-Null
+
+        Write-Host "Uploaded Gitee asset: $assetName"
+    }
 }
 
 $tag = "v$Version"
@@ -302,19 +350,28 @@ $title = "M30TestApp V2 v$Version"
 
 Write-Host "Publishing $title ..."
 Write-Host "Zip: $zipPath"
+Write-Host "Zip: $zipPathFramework"
+
+$assets = @($zipPath)
+if (Test-Path -LiteralPath $zipPathFramework) {
+    $assets += $zipPathFramework
+}
+else {
+    Write-Warning "精简包不存在，本次只发完整包：$zipPathFramework"
+}
 
 # GitHub 与 Gitee 互为备份：任一渠道网络不通时只警告，不阻断另一条。
 # 现场多数环境只有 Gitee 能通，所以 Gitee 失败才算整体失败。
 $ghRelease = $null
 try {
-    $ghRelease = Invoke-GitHubRelease -Tag $tag -Title $title -Body $releaseNotes -ZipFile $zipPath
+    $ghRelease = Invoke-GitHubRelease -Tag $tag -Title $title -Body $releaseNotes -Files $assets
 }
 catch {
     Write-Warning "GitHub release failed (network or API): $($_.Exception.Message)"
     Write-Warning "GitHub 渠道跳过，稍后网络恢复可用同一命令重跑补发（已存在的 release 会复用）。"
 }
 
-Invoke-GiteeRelease -Tag $tag -Title $title -Body $releaseNotes -ZipFile $zipPath
+Invoke-GiteeRelease -Tag $tag -Title $title -Body $releaseNotes -Files $assets
 
 Write-Host ""
 Write-Host "Done."
