@@ -1,0 +1,13 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "m30-hub"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# 建库后把 database_id 填进来：wrangler d1 create m30-hub
+[[d1_databases]]
+binding = "DB"
+database_name = "m30-hub"
+database_id = "在这里填-database-id"
+
+# 上报令牌：wrangler secret put HUB_TOKEN
+# 本地调试用 .dev.vars 写 HUB_TOKEN=xxx

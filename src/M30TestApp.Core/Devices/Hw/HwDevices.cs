@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Ports;
@@ -35,21 +35,6 @@ internal sealed class VisaSession : IDisposable
             _rm = new ResourceManager();
             var session = (IMessage)_rm.Open(_address, AccessMode.NO_LOCK, 2000, string.Empty);
             session.Timeout = 10000;
-
-            // 终止符必须显式打开。GPIB 靠 EOI 信号判断消息结束，NI-VISA 默认
-            // TerminationCharacterEnabled=false 也能读；换成 USB INSTR 就没有 EOI 了，
-            // 只能靠终止符断句 —— 不开的话 ReadString 会一直等到超时，
-            // 现场表现就是「USB 地址配好了，一发指令就报错/读不到值」。
-            try
-            {
-                session.TerminationCharacter = (byte)0x0A;   // LF，SCPI 标准
-                session.TerminationCharacterEnabled = true;
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn(_device, $"设置终止符失败（{_address}）：{ex.Message}");
-            }
-
             _io = new FormattedIO488 { IO = session };
             DeviceBus.Info(_device, "VISA open " + _address);
         }
@@ -129,28 +114,6 @@ internal sealed class VisaSession : IDisposable
     public void TryClear()
     {
         try { _io?.IO?.Clear(); } catch { }
-    }
-
-    /// <summary>
-    /// 读设备自己的 SCPI 错误队列（<c>SYST:ERR?</c>）。命令被设备拒绝时能拿到
-    /// <c>-113,"Undefined header"</c> 这种具体原因，比只看 VISA 的「超时」有用得多。
-    /// 通信已断时返回空串，不抛异常。
-    /// </summary>
-    public string TryQueryError()
-    {
-        try
-        {
-            if (_io is null) return "";
-            _io.WriteString("SYST:ERR?", true);
-            var reply = (_io.ReadString() ?? "").Trim();
-            return reply.StartsWith("+0", StringComparison.Ordinal) || reply.StartsWith("0,", StringComparison.Ordinal)
-                ? ""      // 队列空：+0,"No error"
-                : reply;
-        }
-        catch
-        {
-            return "";
-        }
     }
 
     public void Dispose()
@@ -560,11 +523,7 @@ public sealed class HwDmm : DeviceBase, IDmm
         {
             ct.ThrowIfCancellationRequested();
             _visa.Open();
-            var idn = _visa.QueryString("*IDN?");
-            AppLog.Info("DMM", $"{Model} @ {Address} 已连接：{idn}");
-
-            // 清一次状态：上一个会话/上次测试残留的错误不该算到这次头上。
-            try { _visa.Write("*CLS"); } catch { /* 清不掉不影响主流程 */ }
+            _visa.QueryString("*IDN?");
             return true;
         }, ct);
     }
@@ -617,7 +576,7 @@ public sealed class HwDmm : DeviceBase, IDmm
         }
         catch (Exception ex)
         {
-            AppLog.Error("DMM", WithDeviceError($"ReadConfiguredValue({channel}) failed: {ex.Message}"));
+            AppLog.Error("DMM", $"ReadConfiguredValue({channel}) failed: {ex.Message}");
             return Task.FromResult(double.NaN);
         }
     }
@@ -634,7 +593,7 @@ public sealed class HwDmm : DeviceBase, IDmm
             }
             catch (Exception ex)
             {
-                AppLog.Error("DMM", WithDeviceError($"ReadVoltage({channel}) failed: {ex.Message}"));
+                AppLog.Error("DMM", $"ReadVoltage({channel}) failed: {ex.Message}");
                 return double.NaN;
             }
         }, ct);
@@ -652,20 +611,13 @@ public sealed class HwDmm : DeviceBase, IDmm
             }
             catch (Exception ex)
             {
-                AppLog.Error("DMM", WithDeviceError($"ReadResistance({channel}) failed: {ex.Message}"));
+                AppLog.Error("DMM", $"ReadResistance({channel}) failed: {ex.Message}");
                 return double.NaN;
             }
         }, ct);
     }
 
     public override Task<bool> SelfTestAsync(CancellationToken ct = default) => Task.FromResult(State == ConnectionState.Connected);
-
-    /// <summary>失败时把设备自己的 SCPI 错误队列拼进日志，现场一眼能看出是命令错还是通信错。</summary>
-    private string WithDeviceError(string message)
-    {
-        var devErr = _visa.TryQueryError();
-        return string.IsNullOrEmpty(devErr) ? message : $"{message}；设备错误队列：{devErr}";
-    }
 
     private string Render(string action, string channel, string fallback)
     {

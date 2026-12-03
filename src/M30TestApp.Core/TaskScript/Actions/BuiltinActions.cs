@@ -1564,18 +1564,36 @@ public sealed class RunPerformanceTestAction : IAction
         var dateStr = now.ToString("yyyyMMdd");
         var timeStr = now.ToString("HHmmss");
 
-        var sensorDir = Path.Combine(AppPaths.DataDir, safeSensor);
-        Directory.CreateDirectory(sensorDir);
+        // 现场要求（2026-12-03）：报表**只按晶圆编号命名**，文件名不再带型号，
+        // 也不再套「型号/型号-时间」两级目录 —— 文件平铺在 Data 根，桌面再放一份同名副本。
+        // 没填编号时用「序列号去掉末段工位序号」自动推导（与运行设置窗口的「自动：」一致）。
+        var waferNo = TemplatePerformanceExporter.ResolveWaferNo(ctx);
+        var useWaferName = !string.IsNullOrWhiteSpace(waferNo);
 
-        var existing = Directory.GetDirectories(sensorDir, $"{safeSensor}-{now:yyMMdd}*");
-        var seq = existing.Length + 1;
-        var batchNameBase = $"{safeSensor}-{now:yyMMddHH_mm}";
-        var batchName = batchNameBase;
-        var duplicate = 2;
-        while (Directory.Exists(Path.Combine(sensorDir, batchName)))
-            batchName = $"{batchNameBase}-{duplicate++:D2}";
-        var batchDir = Path.Combine(sensorDir, batchName);
-        Directory.CreateDirectory(batchDir);
+        string batchDir;
+        string waferFileName = "";
+        var seq = 1;
+        if (useWaferName)
+        {
+            Directory.CreateDirectory(AppPaths.DataDir);
+            batchDir = AppPaths.DataDir;
+            waferFileName = SafePath(waferNo) + ".xlsx";
+        }
+        else
+        {
+            var sensorDir = Path.Combine(AppPaths.DataDir, safeSensor);
+            Directory.CreateDirectory(sensorDir);
+
+            var existing = Directory.GetDirectories(sensorDir, $"{safeSensor}-{now:yyMMdd}*");
+            seq = existing.Length + 1;
+            var batchNameBase = $"{safeSensor}-{now:yyMMddHH_mm}";
+            var batchName = batchNameBase;
+            var duplicate = 2;
+            while (Directory.Exists(Path.Combine(sensorDir, batchName)))
+                batchName = $"{batchNameBase}-{duplicate++:D2}";
+            batchDir = Path.Combine(sensorDir, batchName);
+            Directory.CreateDirectory(batchDir);
+        }
 
         var serialMap = ctx.Slots.Entries.ToDictionary(s => s.Slot, s => s.SerialNo);
 
@@ -1589,7 +1607,10 @@ public sealed class RunPerformanceTestAction : IAction
         {
             // 现场报表命名与样例一致：日期 时间-序号 型号(性能测试).xlsx，
             // 型号优先取运行设置窗口录入的报表型号，留空回落方案型号（去掉 M30- 前缀）。
-            var templateXlsxName = $"{dateStr} {timeStr}-{seq:D2} {TemplatePerformanceExporter.ResolveModelName(ctx)}(性能测试).xlsx";
+            // 填了晶圆编号则直接用编号命名（见上方 useWaferName）。
+            var templateXlsxName = useWaferName
+                ? waferFileName
+                : $"{dateStr} {timeStr}-{seq:D2} {TemplatePerformanceExporter.ResolveModelName(ctx)}(性能测试).xlsx";
             var templateXlsx = Path.Combine(batchDir, templateXlsxName);
             try
             {
@@ -1605,7 +1626,8 @@ public sealed class RunPerformanceTestAction : IAction
                 AppLog.Info("Save", $"通用 XLSX 数据保存到 {templateXlsx}");
             }
 
-            if (waferMode)
+            // 晶圆编号命名 / 晶圆模板：报表就这一份，桌面另存同名副本，不再写兼容 CSV。
+            if (useWaferName || waferMode)
             {
                 CopyReportToDesktop(templateXlsx, templateXlsxName);
                 return;
@@ -1626,12 +1648,14 @@ public sealed class RunPerformanceTestAction : IAction
             return;
         }
 
-        var xlsxName = $"{dateStr} {timeStr}-{seq:D2} {safeSensor}(性能测试).xlsx";
+        var xlsxName = useWaferName
+            ? waferFileName
+            : $"{dateStr} {timeStr}-{seq:D2} {safeSensor}(性能测试).xlsx";
         var xlsx = Path.Combine(batchDir, xlsxName);
         ctx.Matrix.ExportXlsx(xlsx, ctx.Columns, serialMap);
         AppLog.Info("Save", $"数据保存到 {xlsx}");
 
-        if (waferMode)
+        if (useWaferName || waferMode)
             CopyReportToDesktop(xlsx, xlsxName);
     }
 

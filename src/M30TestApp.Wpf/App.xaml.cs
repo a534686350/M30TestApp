@@ -403,6 +403,21 @@ public partial class App : Application
             ShotAndExit(win, "shot-slots.png");
         }
 
+        // --shot-range=19-25：套用「工位范围」后截图，验证通道/973 台号是否按工位号对位
+        foreach (var a in e.Args)
+        {
+            if (!a.StartsWith("--shot-range=", StringComparison.OrdinalIgnoreCase)) continue;
+            var range = a["--shot-range=".Length..].Trim();
+            win.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                mainVm.Config.TestSlotRange = range;
+                mainVm.Config.ApplySlotRangeCommand.Execute(null);
+                mainVm.ShowSlotsCommand.Execute(null);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+            ShotAndExit(win, "shot-range.png");
+            break;
+        }
+
         // 偏好设置页（语言 / 更新 / 设备），从系统菜单进入，平时没有专属截图参数
         if (e.Args.Contains("--shot-settings"))
         {

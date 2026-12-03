@@ -392,15 +392,13 @@ public static class TemplatePerformanceExporter
     /// <summary>
     /// 晶圆编号（C 列）：优先取运行设置窗口录入的 [Report] WaferNo，
     /// 留空则用序列号去掉最后一段工位序号自动推导。
+    /// 2026-12-03 起只写编号本身，不再拼型号 —— 型号输入框已从运行设置窗口移除。
     /// </summary>
     private static string WaferNumber(TaskContext ctx, SlotEntry slot)
     {
         var configured = ctx.Settings.Get("Report", "WaferNo", "").Trim();
         var wafer = configured.Length > 0 ? configured : StripSlotSuffix(slot.SerialNo ?? "");
-        var model = ResolveModelName(ctx);
-        if (string.IsNullOrWhiteSpace(wafer)) return model;
-        if (string.IsNullOrWhiteSpace(model)) return wafer;
-        return $"{wafer}\n{model}";
+        return string.IsNullOrWhiteSpace(wafer) ? ResolveModelName(ctx) : wafer;
     }
 
     private static string StripSlotSuffix(string serial)
@@ -410,6 +408,19 @@ public static class TemplatePerformanceExporter
         if (idx <= 0 || idx == text.Length - 1) return text;
         var tail = text[(idx + 1)..];
         return tail.All(char.IsDigit) ? text[..idx] : text;
+    }
+
+    /// <summary>
+    /// 报表文件名用的晶圆编号：优先取运行设置窗口录入的 [Report] WaferNo，
+    /// 留空则取第一个工位序列号去掉末段工位序号（与界面「自动：」提示一致）。
+    /// 现场要求（2026-12-03）：报表只按晶圆号命名，文件名不再带型号。
+    /// </summary>
+    public static string ResolveWaferNo(TaskContext ctx)
+    {
+        var configured = (ctx.Settings.Get("Report", "WaferNo", "") ?? "").Trim();
+        if (configured.Length > 0) return configured;
+        var first = ctx.Slots.Entries.FirstOrDefault()?.SerialNo ?? "";
+        return StripSlotSuffix(first);
     }
 
     /// <summary>

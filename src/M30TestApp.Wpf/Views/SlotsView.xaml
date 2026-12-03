@@ -63,6 +63,22 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- 工位范围：现场只测某一段工位时用（例：19-25），
+                         套用后通道/973 台号按工位号自动对位，不需要手工算通道。 -->
+                    <TextBlock Text="工位范围" Style="{StaticResource ToolLabel}"/>
+                    <TextBox Style="{StaticResource NumBox}" Width="96"
+                             Text="{Binding Config.TestSlotRange, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="只测这一段工位，例：19-25（也可 19-25,30）。回车或点「套用」生效">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding Config.ApplySlotRangeCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <Button Content="套用" Style="{StaticResource GhostButton}"
+                            Height="28" Padding="10,0" FontSize="{StaticResource FontSizeNormal}" Margin="8,0,0,0"
+                            Command="{Binding Config.ApplySlotRangeCommand}"
+                            ToolTip="按工位范围重建工位表；通道自动对到对应 973（19 号 → 973-2 的 101）"/>
+
+                    <Rectangle Style="{StaticResource VDivider}"/>
                     <TextBlock Text="工位数量" Style="{StaticResource ToolLabel}"/>
                     <!-- 不能用 PropertyChanged：SlotCount setter 带 Math.Clamp，
                          逐字回写会把输入中间态当终值（想输 9 时中间态被夹回 10），
@@ -127,6 +143,11 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
+                            <!-- 工位范围 → 973 台号/通道 的实时预览（改范围时跟着变） -->
+                            <TextBlock VerticalAlignment="Center" Margin="12,0,0,0"
+                                       FontSize="{StaticResource FontSizeSmall}"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       Text="{Binding Config.SlotRangeHint}"/>
                             <!-- 粘贴/编辑反馈（如「已粘贴 5 个序列号」） -->
                             <TextBlock VerticalAlignment="Center" Margin="16,0,0,0"
                                        FontSize="{StaticResource FontSizeSmall}"

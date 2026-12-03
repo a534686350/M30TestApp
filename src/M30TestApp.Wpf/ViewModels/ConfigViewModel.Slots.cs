@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using M30TestApp.Core.Config;
 using M30TestApp.Wpf.Mvvm;
 
@@ -50,11 +52,24 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
             var need = RequiredDmmUnits;
             var have = ConfiguredDmmUnits;
-            var text = $"{Slots.Count} 个工位需要 {need} 台 DAQ973A（每台 {per} 个），当前已启用 {have} 台";
+            var units = UsedUnitNames();
+            var text = $"{Slots.Count} 个工位（用到 {units}）需要启用 {need} 台 DAQ973A（每台 {per} 个），当前已启用 {have} 台";
             return DmmUnitShortage
-                ? text + $" —— 不足 {need - have} 台，请到「配置 → 设备」勾选并填地址"
+                ? text + $" —— 不足，请到「配置 → 设备」勾选并填地址"
                 : text;
         }
+    }
+
+    /// <summary>当前工位表实际用到的 973 台号文本，如「973-2」。只测 19-25 时只有一台。</summary>
+    private string UsedUnitNames()
+    {
+        var units = new SortedSet<int>();
+        foreach (var s in Slots)
+        {
+            var n = SlotDacAddress.ParseSlotIndex(s.Slot);
+            if (n > 0) units.Add(DmmAutoSlotMap.UnitIndexForSlot(n));
+        }
+        return units.Count == 0 ? "-" : string.Join("、", units.Select(u => $"973-{u + 1}"));
     }
 
     private string _slotEditStatus = "";
@@ -79,6 +94,96 @@ public sealed partial class ConfigViewModel : ViewModelBase
         OnPropertyChanged(nameof(ConfiguredDmmUnits));
         OnPropertyChanged(nameof(DmmUnitShortage));
         OnPropertyChanged(nameof(DmmUnitHint));
+    }
+
+    // ── 万用表模式 + 工位范围 ────────────────────────────────────────────────
+
+    /// <summary>
+    /// 本轮是否走万用表自动测试 —— 决定工位表「通道」列写 973 通道（101-118）还是电路板 DAC 通道。
+    /// 只认 <c>[Slots] AutoTestMode</c>（运行方案窗口点「应用」时写入）：
+    /// 没配过就按原行为走电路板通道，绝不擅自改通道语义（会读错采集卡通道）。
+    /// </summary>
+    public bool IsDmmAutoTestMode =>
+        string.Equals((_settingIni.Get("Slots", "AutoTestMode", "") ?? "").Trim(),
+            "Dmm", StringComparison.OrdinalIgnoreCase);
+
+    private string _testSlotRange = "";
+
+    /// <summary>
+    /// 「工位范围」快捷输入，例：19-25。点「套用」后等价于把起始编号/工位数量设成这一段，
+    /// 通道与 973 台号按工位号自动推导（19 → 973-2 的 101）。
+    /// </summary>
+    public string TestSlotRange
+    {
+        get => _testSlotRange;
+        set
+        {
+            if (SetField(ref _testSlotRange, value))
+                OnPropertyChanged(nameof(SlotRangeHint));
+        }
+    }
+
+    /// <summary>工位范围 → 973 台号/通道的实时预览，例：「工位 19-25 → 973-2 电压 101-107 / 电源 301-307」。</summary>
+    public string SlotRangeHint
+    {
+        get
+        {
+            var nos = ParseTestSlotRange();
+            return nos.Count == 0 ? "" : SlotLayoutHelper.DmmRangeHint(nos);
+        }
+    }
+
+    /// <summary>解析「19-25」「19-25,30」「19,20,21」这类写法（全角逗号/连字符也认）。</summary>
+    internal List<int> ParseTestSlotRange()
+    {
+        var text = (_testSlotRange ?? "").Trim();
+        if (text.Length == 0) return new List<int>();
+
+        var list = new List<int>();
+        foreach (var raw in text.Split(new[] { ',', '，', ';', '；', ' ', '、' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var seg = raw.Replace('－', '-').Replace('—', '-').Replace('～', '-').Replace('~', '-').Trim();
+            var dash = seg.IndexOf('-');
+            if (dash > 0)
+            {
+                if (int.TryParse(seg[..dash], out var a) && int.TryParse(seg[(dash + 1)..], out var b))
+                {
+                    if (a > b) (a, b) = (b, a);
+                    a = Math.Max(1, a);
+                    b = Math.Min(SlotMax, b);
+                    for (var n = a; n <= b; n++) list.Add(n);
+                }
+            }
+            else if (int.TryParse(seg, out var one) && one >= 1 && one <= SlotMax)
+            {
+                list.Add(one);
+            }
+        }
+        return list.Distinct().OrderBy(n => n).ToList();
+    }
+
+    /// <summary>按「工位范围」重建工位表：起始编号/工位数量都跟着这段走。</summary>
+    public void ApplyTestSlotRange()
+    {
+        var nos = ParseTestSlotRange();
+        if (nos.Count == 0)
+        {
+            StatusMessage = "工位范围格式不对，例：19-25（也可以 19-25,30）";
+            return;
+        }
+
+        // 起始工位/数量改成这段的首尾 —— 不连续时中间工位也会带上，
+        // 真正只测某几个零散工位请用「工位明细」表逐行改。
+        _startIndex = nos.Min();
+        _slotCount = nos.Max() - nos.Min() + 1;
+        OnPropertyChanged(nameof(StartIndex));
+        OnPropertyChanged(nameof(SlotCount));
+        SyncDerivedLayoutFromStartIndex();
+        // 走「工位范围」= 用户在为万用表自动测试圈定工位，通道按工位号强制推导：
+        // 19 号 → 973-2 的 101，而不是接着 973-1 的 119 往下排。
+        RegenerateSlotsWithDmmChannels();
+
+        StatusMessage = $"已按范围生成 {nos.Count} 个工位";
     }
 
     private int _slotCount = 16;

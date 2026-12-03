@@ -254,16 +254,10 @@
                                     <TextBlock Text="{Binding ReportTemplateHint}" Foreground="{DynamicResource AccentBrush}"
                                                FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
 
-                                    <TextBlock Text="晶圆编号（报表 C 列）" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
+                                    <TextBlock Text="晶圆编号（报表 C 列 + 文件名）" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
                                     <TextBox Text="{Binding ReportWaferNo, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="留空 = 自动取序列号去掉末段工位序号，例如 142426-08-01 → 142426-08"/>
+                                             ToolTip="报表 C 列与文件名都用这个编号；留空 = 自动取序列号去掉末段工位序号，例如 142426-08-01 → 142426-08"/>
                                     <TextBlock Text="{Binding ReportWaferNoHint}" Foreground="{DynamicResource AccentBrush}"
-                                               FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
-
-                                    <TextBlock Text="型号（报表 C 列 + 文件名）" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
-                                    <TextBox Text="{Binding ReportModel, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="留空 = 自动取方案传感器型号去掉 M30- 前缀"/>
-                                    <TextBlock Text="{Binding ReportModelHint}" Foreground="{DynamicResource AccentBrush}"
                                                FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
 
                                     <TextBlock Text="说明" Foreground="{DynamicResource MutedBrush}" Margin="0,16,0,4"/>

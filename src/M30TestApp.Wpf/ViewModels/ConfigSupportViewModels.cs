@@ -111,7 +111,50 @@ public sealed class SettingPairVm : ViewModelBase
     /// true = 该继电器接线反相：逻辑「开阀」下发 ROUT:CLOSE、逻辑「关阀」下发 ROUT:OPEN。
     /// 保存到 [ValveSettings] {Key}Invert，运行时由 ValveRelay 统一解释。
     /// </summary>
-    public bool Invert { get => _invert; set => SetField(ref _invert, value); }
+    public bool Invert
+    {
+        get => _invert;
+        set
+        {
+            if (!SetField(ref _invert, value)) return;
+            // 勾/取消「反相」后，阀门状态面板上的实际指令提示要立刻跟着翻。
+            OnPropertyChanged(nameof(ValveOpenCommand));
+            OnPropertyChanged(nameof(ValveCloseCommand));
+            OnPropertyChanged(nameof(ValvePolarityText));
+        }
+    }
+
+    // ─── 阀门状态（仅 SupportsInvert 的阀门行使用） ─────────────────────────
+    // 配置页的阀门状态面板直接绑这组属性：勾完反相点一下开关，
+    // 就能看到「逻辑开/关」与「实际下发 ROUT:OPEN/CLOSE」的对应关系是否接反。
+
+    private bool? _valveIsOn;
+
+    /// <summary>实测逻辑阀状态：true 开 / false 关 / null 未读取。</summary>
+    public bool? ValveIsOn
+    {
+        get => _valveIsOn;
+        set
+        {
+            if (!SetField(ref _valveIsOn, value)) return;
+            OnPropertyChanged(nameof(ValveStateText));
+            OnPropertyChanged(nameof(IsValveOn));
+        }
+    }
+
+    /// <summary>是否处于「开」（绑定触发器用，bool? 直接给 DataTrigger 不够稳）。</summary>
+    public bool IsValveOn => _valveIsOn == true;
+
+    public string ValveStateText => _valveIsOn switch { true => "开", false => "关", _ => "未读" };
+
+    /// <summary>按当前反相设置，逻辑「开阀」实际下发的指令。</summary>
+    public string ValveOpenCommand => _invert ? "ROUT:CLOSE" : "ROUT:OPEN";
+
+    /// <summary>按当前反相设置，逻辑「关阀」实际下发的指令。</summary>
+    public string ValveCloseCommand => _invert ? "ROUT:OPEN" : "ROUT:CLOSE";
+
+    /// <summary>状态徽标下方的极性提示：改反相立刻变，一眼看出接线是不是反的。</summary>
+    public string ValvePolarityText => _invert ? "反相 · 开=CLOSE" : "正常 · 开=OPEN";
 }
 
 /// <summary>压力控制器指令编辑行。</summary>

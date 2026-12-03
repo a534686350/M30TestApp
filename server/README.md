@@ -12,6 +12,8 @@
 | `station_hub.py` | 汇总服务：收心跳、存 SQLite、渲染看板与详情页、导出数据。**只用 Python 标准库**，服务器上不用装任何包 |
 | `m30-hub.service` | systemd 单元模板（`__PASSWORD__` / `__TOKEN__` 由部署脚本替换） |
 | `deploy.sh` | 一键部署 / 更新 / 查看状态 |
+| `windows/` | **Windows 内网部署**（不用服务器）：`start-hub.bat` + `README-windows.md` |
+| `cloudflare/` | **免费云部署**（Cloudflare Workers + D1），不需要任何服务器 |
 
 ## 界面
 

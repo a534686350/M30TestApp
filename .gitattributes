@@ -1,0 +1,4 @@
+# Windows 批处理必须是 CRLF：cmd 按 LF 解析会把多行拼成一行，
+# 表现为「'2.' 不是内部或外部命令」这类莫名其妙的报错。
+*.bat  text eol=crlf
+*.cmd  text eol=crlf

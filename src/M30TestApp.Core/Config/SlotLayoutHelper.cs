@@ -131,6 +131,54 @@ public static class SlotLayoutHelper
         return list.Count == 0 ? new List<SlotEntry>() : Build(opt, list);
     }
 
+    /// <summary>
+    /// 万用表采集模式的工位映射：按每台工位数（默认 18）一组分到 973-1 / 973-2 / 973-3。
+    /// 「数字万用表」列写设备号、「通道」列写**该台内的**电压通道（101-118），
+    /// 「电源开关」列写 301-318；气路阀门相关列一律清空 —— 万用表模式不控制阀门。
+    ///
+    /// 关键：通道必须按**工位号**推导，不能从起始通道一路递增。工位 19 属于 973-2，
+    /// 它的电压通道是 973-2 的 101，不是 973-1 的 119（现场 2026-12-03 提的就是这个）。
+    /// </summary>
+    public static List<SlotEntry> ApplyDmmAutoTestChannels(List<SlotEntry> slots)
+    {
+        var result = new List<SlotEntry>(slots.Count);
+        foreach (var slot in slots)
+        {
+            var slotNo = ParseSlotNo(slot.Slot);
+            if (slotNo < 1 || slotNo > DmmAutoSlotMap.MaxSlotCount) continue;
+            var unit = DmmAutoSlotMap.UnitIndexForSlot(slotNo);
+            var local = DmmAutoSlotMap.LocalIndexForSlot(slotNo);
+            result.Add(slot with
+            {
+                Valve = "",
+                ValveAddr = "",
+                Board = "DMM",
+                BoardSlotNo = (local + 1).ToString(CultureInfo.InvariantCulture),
+                Channel = DmmAutoSlotMap.VoltageChannelForSlot(slotNo).ToString(CultureInfo.InvariantCulture),
+                Dmm = $"973-{unit + 1}",
+                PowerSwitch = DmmAutoSlotMap.PowerSwitchChannelForSlot(slotNo).ToString(CultureInfo.InvariantCulture),
+            });
+        }
+        return result;
+    }
+
+    /// <summary>工位区间文字 + 对应 973 台号/通道，如「工位 19-25 → 973-2 电压 101-107 / 电源 301-307」。</summary>
+    public static string DmmRangeHint(IEnumerable<int> slotNos)
+    {
+        var list = slotNos.Where(n => n >= 1).Distinct().OrderBy(n => n).ToList();
+        if (list.Count == 0) return "";
+        var units = list.Select(n => DmmAutoSlotMap.UnitIndexForSlot(n)).Distinct().OrderBy(u => u).ToList();
+        var parts = new List<string>();
+        foreach (var u in units)
+        {
+            var mine = list.Where(n => DmmAutoSlotMap.UnitIndexForSlot(n) == u).ToList();
+            var chans = mine.Select(n => DmmAutoSlotMap.VoltageChannelForSlot(n)).ToList();
+            var powers = mine.Select(n => DmmAutoSlotMap.PowerSwitchChannelForSlot(n)).ToList();
+            parts.Add($"973-{u + 1} 电压 {chans.Min()}-{chans.Max()} / 电源 {powers.Min()}-{powers.Max()}");
+        }
+        return $"工位 {list.Min()}-{list.Max()} → " + string.Join("；", parts);
+    }
+
     private static List<SlotEntry> Build(SlotLayoutOptions opt, IReadOnlyList<int> slotNos)
     {
         var count = slotNos.Count;

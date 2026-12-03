@@ -12,6 +12,7 @@ using M30TestApp.Core;
 using M30TestApp.Core.Common;
 using M30TestApp.Core.Config;
 using M30TestApp.Core.Data;
+using M30TestApp.Core.Devices;
 using M30TestApp.Wpf.Mvvm;
 using M30TestApp.Wpf.Themes;
 using M30TestApp.Wpf.Views;
@@ -289,6 +290,13 @@ public sealed partial class ConfigViewModel : ViewModelBase
     public RelayCommand AddPressureModelCommand { get; }
     public RelayCommand DeletePressureModelCommand { get; }
 
+    // 阀门状态（气路与参数页）：点一下真实开关阀，验证「反相」勾得对不对
+    public RelayCommand ToggleValveCommand { get; }
+    public AsyncRelayCommand RefreshValveStatesCommand { get; }
+
+    /// <summary>按「工位范围」（如 19-25）重建工位表。</summary>
+    public RelayCommand ApplySlotRangeCommand { get; }
+
     public ConfigViewModel(TestSession session, M30TestApp.Wpf.Mvvm.DeviceConfigSet deviceConfig)
     {
         _session = session;
@@ -313,7 +321,12 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
         foreach (var d in session.Station.Devices.Values) Devices.Add(d);
         LoadSlotLayoutFromIni();
+        LoadSerialHistory();
         foreach (var s in session.Slots.Entries) Slots.Add(s);
+        // CSV 是当前真源，优先级高于历史表
+        foreach (var s in Slots)
+            if (!string.IsNullOrWhiteSpace(s.SerialNo)) _serialHistory[s.Slot] = s.SerialNo;
+        if (_serialHistory.Count > 0) SaveSerialHistory();
         if (Slots.Count > 0)
             _slotCount = Math.Clamp(Slots.Count, 1, SlotMax);
         else
@@ -367,6 +380,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         AddPressureModelCommand = new RelayCommand(_ => AddPressureModel());
         DeletePressureModelCommand = new RelayCommand(_ => DeletePressureModel(), _ => !string.IsNullOrWhiteSpace(PressureModelName));
 
+        ToggleValveCommand = new RelayCommand(p => { if (p is SettingPairVm valve) _ = ToggleValveAsync(valve); });
+        RefreshValveStatesCommand = new AsyncRelayCommand(RefreshValveStatesAsync) { Source = "刷新阀门状态" };
+        ApplySlotRangeCommand = new RelayCommand(_ => ApplyTestSlotRange());
+
         // 初始化完成，之后工位表任何变化都允许落盘（构造期间的重建不写盘）。
         _slotPersistReady = true;
     }
@@ -376,6 +393,54 @@ public sealed partial class ConfigViewModel : ViewModelBase
     /// 构造完成后置 true，之后改工位数量/布局就自动保存，避免「界面 54 个、跑测试还是 10 个」。
     /// </summary>
     private bool _slotPersistReady;
+
+    /// <summary>
+    /// 工位号 → 序列号 的历史表（内存）。换「工位范围」重建工位表时按工位号回填，
+    /// 保证 19-25 ↔ 全部 来回切不会把范围外的序列号清空。
+    /// 落盘在 setting\工位序列号历史.csv，重启后照样能恢复。
+    /// </summary>
+    private readonly Dictionary<string, string> _serialHistory = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string SerialHistoryPath =>
+        Path.Combine(AppPaths.SettingDir, "工位序列号历史.csv");
+
+    private void LoadSerialHistory()
+    {
+        try
+        {
+            if (!File.Exists(SerialHistoryPath)) return;
+            foreach (var line in File.ReadAllLines(SerialHistoryPath))
+            {
+                var parts = line.Split(',');
+                if (parts.Length < 2) continue;
+                var slot = parts[0].Trim();
+                var serial = parts[1].Trim();
+                if (slot.Length == 0 || serial.Length == 0) continue;
+                if (string.Equals(slot, "工位", StringComparison.Ordinal)) continue;   // 表头
+                _serialHistory[slot] = serial;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Config", $"读取序列号历史失败: {ex.Message}");
+        }
+    }
+
+    private void SaveSerialHistory()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.SettingDir);
+            var lines = new List<string> { "工位,序列号" };
+            foreach (var kv in _serialHistory.OrderBy(k => SlotDacAddress.ParseSlotIndex(k.Key)))
+                lines.Add($"{kv.Key},{kv.Value}");
+            File.WriteAllLines(SerialHistoryPath, lines, new UTF8Encoding(true));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Config", $"保存序列号历史失败: {ex.Message}");
+        }
+    }
 
     private void NewPlan()
     {
@@ -809,18 +874,42 @@ public sealed partial class ConfigViewModel : ViewModelBase
             RegenerateSlots();
     }
 
-    public void RegenerateSlots()
+    public void RegenerateSlots() => RegenerateSlotsCore(forceDmmChannels: false);
+
+    /// <summary>按「工位范围」重建时强制走万用表通道推导（19 号 → 973-2 的 101）。</summary>
+    public void RegenerateSlotsWithDmmChannels() => RegenerateSlotsCore(forceDmmChannels: true);
+
+    private void RegenerateSlotsCore(bool forceDmmChannels)
     {
+        // 序列号历史（按工位号）：现场同一块板会反复换「工位范围」跑
+        // （19-25 → 全部 → 37-45 …），范围外的序列号不该被清掉，
+        // 所以每张表生成前都把当前值并进历史，重建时按工位号回填。
         var preserved = SlotLayoutHelper.CollectSerialMap(Slots);
+        foreach (var kv in preserved) _serialHistory[kv.Key] = kv.Value;
+        var preservedAll = new Dictionary<string, string>(_serialHistory, StringComparer.OrdinalIgnoreCase);
+
         var preservedPositions = SlotLayoutHelper.CollectPositions(Slots);
         var generated = SlotLayoutHelper.Generate(BuildSlotLayoutOptions());
-        SlotLayoutHelper.ApplyPreservedSerials(generated, preserved);
+
+        // 万用表自动测试：通道/设备必须按工位号推导（工位 19 → 973-2 的 101），
+        // 不能从起始通道一路递增 —— 否则工位表显示 119，现场会以为接错设备。
+        // 只在「明确是万用表模式」或「用户按工位范围套用」时生效，
+        // 电路板模式的 DAC 通道列不受影响。
+        if (forceDmmChannels || IsDmmAutoTestMode)
+            generated = SlotLayoutHelper.ApplyDmmAutoTestChannels(generated);
+
+        SlotLayoutHelper.ApplyPreservedSerials(generated, preservedAll);
         SlotLayoutHelper.ApplyPreservedPositions(generated, preservedPositions);
 
         Slots.Clear();
         foreach (var s in generated) Slots.Add(s);
         OnPropertyChanged(nameof(PreviewCount));
         NotifyDmmUnitInfo();   // 973 台数需求随工位数变化
+
+        // 记下这次表里的序列号（含新自动编号的），下次换范围能回填
+        foreach (var s in Slots)
+            if (!string.IsNullOrWhiteSpace(s.SerialNo)) _serialHistory[s.Slot] = s.SerialNo;
+        SaveSerialHistory();
 
         // 重建后立刻落盘并同步到会话 —— 否则现场「工位表显示 54 个，跑测试还是 10 个」。
         // 启动期（_slotPersistReady=false）不写，避免把 ini 原样覆盖一遍。
@@ -1025,6 +1114,85 @@ public sealed partial class ConfigViewModel : ViewModelBase
         {
             Invert = ValveRelay.ReadInvert(_settingIni, key),
         };
+
+    // ─── 阀门状态：配置页直接验证反相效果 ───────────────────────────────────
+    // 勾完「反相」不用切到手动调试页：这里点一下阀门徽标就按当前极性真实开关一次继电器，
+    // 看现场阀的实际动作是否跟界面显示一致，接反了一眼就能发现。
+
+    private bool _valveBusy;
+
+    /// <summary>按当前反相设置真实开关一个阀门（再点一次反向）。</summary>
+    private async Task ToggleValveAsync(SettingPairVm valve)
+    {
+        if (_valveBusy) return;
+
+        var address = (valve.Value ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(address) || address == "-")
+        {
+            AppDialog.Show("该阀通道地址为空，先在左侧选好通道。", valve.Name,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var relay = new ValveRelay(valve.Key, address, valve.Invert);
+        var on = !valve.IsValveOn;   // 未读取或当前关 → 开；当前开 → 关
+
+        _valveBusy = true;
+        try
+        {
+            if (_session.Dmm.State != ConnectionState.Connected)
+                await _session.Dmm.OpenAsync();
+
+            if (on) await relay.OpenAsync(_session.Dmm);
+            else await relay.CloseAsync(_session.Dmm);
+
+            valve.ValveIsOn = on;
+            AppLog.Info("Config", $"{valve.Name}({address}) → {(on ? "开" : "关")} [{relay.CommandFor(on)}]");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Config", $"阀门 {valve.Name}({address}) 操作失败: {ex.Message}");
+            AppDialog.Show("阀门操作失败：" + ex.Message, valve.Name,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _valveBusy = false;
+        }
+    }
+
+    /// <summary>读继电器实际状态，按各阀反相设置换算成逻辑开/关，回填状态面板。</summary>
+    private async Task RefreshValveStatesAsync()
+    {
+        var targets = ValveSettings.Where(v => v.SupportsInvert).ToList();
+        try
+        {
+            if (_session.Dmm.State != ConnectionState.Connected)
+                await _session.Dmm.OpenAsync();
+
+            foreach (var valve in targets)
+            {
+                var address = (valve.Value ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(address) || address == "-")
+                {
+                    valve.ValveIsOn = null;
+                    continue;
+                }
+
+                var relay = new ValveRelay(valve.Key, address, valve.Invert);
+                var relayClosed = await _session.Dmm.QueryRelayStateAsync(address);
+                valve.ValveIsOn = relay.ToValveOpen(relayClosed);
+            }
+
+            AppLog.Info("Config", $"阀门状态刷新完成（{targets.Count} 路）");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Config", $"刷新阀门状态失败: {ex.Message}");
+            AppDialog.Show("刷新阀门状态失败：" + ex.Message, "阀门状态",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private void SaveSettings()
     {

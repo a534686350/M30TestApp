@@ -1413,7 +1413,7 @@ public sealed class RunSetupViewModel : ViewModelBase
         if (_isLongTermStabilityMode)
             generated = ApplyLongTermStabilityChannels(generated, _startIndex);
         else if (UseDmmAutoTest)
-            generated = ApplyDmmAutoTestChannels(generated, _startIndex);
+            generated = SlotLayoutHelper.ApplyDmmAutoTestChannels(generated);
         else
             generated = FillPressureValveAddresses(generated);
         if (preserveSerials)
@@ -1449,36 +1449,6 @@ public sealed class RunSetupViewModel : ViewModelBase
                 BoardSlotNo = (((slotNo - 1) % 20) + 1).ToString(),
                 Channel = LongTermStabilitySlotMap.ChannelForSlot(slotNo).ToString(),
                 Dmm = "DAQ970A/DAQ973A"
-            });
-        }
-        return result;
-    }
-
-    /// <summary>
-    /// 万用表采集模式的工位映射：按每台工位数（默认 18）一组分到 973-1 / 973-2 / 973-3。
-    /// 「数字万用表」列写设备号、「通道」列写电压通道、「电源开关」列写 301-318；
-    /// 气路阀门相关列（阀位 / 阀门）一律清空 —— 万用表模式不控制阀门。
-    /// </summary>
-    private static List<SlotEntry> ApplyDmmAutoTestChannels(List<SlotEntry> slots, int startSlotNo)
-    {
-        // 同上：按每个工位自己的工位号推导 973 台号 / 电压通道 / 电源开关通道，
-        // 不连续工位也能落到正确的仪器通道上（错一格就是读到别人的数据）。
-        var result = new List<SlotEntry>(slots.Count);
-        foreach (var slot in slots)
-        {
-            var slotNo = SlotLayoutHelper.ParseSlotNo(slot.Slot);
-            if (slotNo < 1 || slotNo > DmmAutoSlotMap.MaxSlotCount) continue;
-            var unit = DmmAutoSlotMap.UnitIndexForSlot(slotNo);
-            var local = DmmAutoSlotMap.LocalIndexForSlot(slotNo);
-            result.Add(slot with
-            {
-                Valve = "",
-                ValveAddr = "",
-                Board = "DMM",
-                BoardSlotNo = (local + 1).ToString(CultureInfo.InvariantCulture),
-                Channel = DmmAutoSlotMap.VoltageChannelForSlot(slotNo).ToString(CultureInfo.InvariantCulture),
-                Dmm = $"973-{unit + 1}",
-                PowerSwitch = DmmAutoSlotMap.PowerSwitchChannelForSlot(slotNo).ToString(CultureInfo.InvariantCulture),
             });
         }
         return result;

@@ -92,6 +92,25 @@
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="Margin"     Value="0,12,0,6"/>
         </Style>
+
+        <!-- 阀门状态徽标：跟手动调试页的阀门开关同款观感（开 = 绿底白字，关 = 灰底） -->
+        <Style x:Key="ValveStateBtn" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Width" Value="52"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Background" Value="{DynamicResource HeaderBgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsValveOn}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+                    <Setter Property="Foreground" Value="White"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate x:Key="OptionSettingTemplate">
             <Grid Margin="0,12,16,12">
                 <Grid.ColumnDefinitions>
@@ -761,8 +780,45 @@
                         <Border Style="{StaticResource PanelCard}" Grid.Column="0" VerticalAlignment="Top">
                             <DockPanel>
                                 <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                    <TextBlock Text="阀门配置" Style="{StaticResource PanelTitleText}"/>
+                                    <DockPanel LastChildFill="False">
+                                        <TextBlock DockPanel.Dock="Left" Text="阀门配置" Style="{StaticResource PanelTitleText}"/>
+                                        <Button DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource ConfigBtnSm}"
+                                                Command="{Binding RefreshValveStatesCommand}"
+                                                ToolTip="从 973 读 101-109 继电器实际状态，按各阀「反相」换算成逻辑开/关"/>
+                                    </DockPanel>
                                 </Border>
+
+                                <!-- 阀门状态：与手动调试页一致。点一下按当前极性真实开关一次，
+                                     勾完「反相」立刻能验证现场阀的实际动作对不对。 -->
+                                <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0"
+                                        BorderBrush="{DynamicResource BorderBrush}" Padding="12,4,12,8">
+                                    <StackPanel>
+                                        <TextBlock Text="阀门状态" Style="{StaticResource GroupTitle}" Margin="0,4,0,6"/>
+                                        <ItemsControl ItemsSource="{Binding ValveSettings}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel HorizontalAlignment="Center" Margin="0,0,0,8">
+                                                        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center"
+                                                                   FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                                                   Margin="0,0,0,3"/>
+                                                        <Button Content="{Binding ValveStateText}"
+                                                                Style="{StaticResource ValveStateBtn}"
+                                                                Command="{Binding DataContext.ToggleValveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip="点击按当前「反相」设置开关该阀，再点一次反向"/>
+                                                        <TextBlock Text="{Binding ValvePolarityText}" HorizontalAlignment="Center"
+                                                                   FontSize="10.5" Foreground="{DynamicResource MutedBrush}"
+                                                                   Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
                                 <ItemsControl ItemsSource="{Binding ValveSettings}" Margin="12,10,12,4"
                                               ItemTemplate="{StaticResource ValveSettingTemplate}">
                                     <ItemsControl.ItemsPanel>
