@@ -127,8 +127,9 @@ public sealed class RunSetupViewModel : ViewModelBase
 
     /// <summary>
     /// 本次测试的报表生成模板：
-    ///   自动测试模板 = 沿用全性能.xlsx，桌面仍写旧版兼容 CSV（行为不变）；
-    ///   晶圆测试模板 = 用「生成的数据格式」下的现场样例生成，桌面另存一份同名 xlsx。
+    ///   自动测试模板 = 沿用全性能.xlsx，同目录再写一份旧版兼容 CSV；
+    ///   晶圆测试模板 = 用「生成的数据格式」下的现场样例生成。
+    /// 两种都只写数据目录一份（2026-12-09 起桌面不再生成副本）。
     /// </summary>
     public string SelectedReportTemplate
     {

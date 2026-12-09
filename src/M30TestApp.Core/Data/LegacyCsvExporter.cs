@@ -29,9 +29,9 @@ public static class LegacyCsvExporter
         && plan.PressurePoints.Count >= 3;
 
     /// <summary>
-    /// 导出两份旧版格式 CSV 到桌面。
+    /// 导出旧版格式完整 CSV 到指定目录（2026-12-09 起与报表同目录，不再写桌面）。
     /// </summary>
-    public static void Export(TaskContext ctx)
+    public static void Export(TaskContext ctx, string targetDir)
     {
         if (!IsLegacyProfile(ctx.Plan))
         {
@@ -39,13 +39,13 @@ public static class LegacyCsvExporter
             return;
         }
 
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        Directory.CreateDirectory(targetDir);
         var now = DateTime.Now;
         var timeStr = now.ToString("yyyy-MM-dd HH时mm分ss秒");
         var sensorType = string.IsNullOrWhiteSpace(ctx.Plan.SensorType) ? ctx.Plan.Name : ctx.Plan.SensorType;
 
         // 1. 完整内部 CSV
-        var fullPath = Path.Combine(desktop, $"{timeStr}_{sensorType}.csv");
+        var fullPath = Path.Combine(targetDir, $"{timeStr}_{sensorType}.csv");
         ExportFull(ctx, fullPath, now);
         AppLog.Info("LegacyCSV", $"完整数据已保存到 {fullPath}");
 

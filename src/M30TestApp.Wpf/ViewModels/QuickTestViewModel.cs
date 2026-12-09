@@ -263,7 +263,7 @@ public sealed class QuickTestViewModel : ViewModelBase, IDisposable
 
             Log("计算 Span / NL");
             Calculate(p0, p50, p100);
-            var saved = SaveToDesktop();
+            var saved = SaveToDataDir();
             Log($"完成，已保存到 {saved}");
         }
         catch (OperationCanceledException)
@@ -377,11 +377,12 @@ public sealed class QuickTestViewModel : ViewModelBase, IDisposable
         Log($"计算完成：Pass {pass}，Fail {fail}");
     }
 
-    private string SaveToDesktop()
+    private string SaveToDataDir()
     {
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        // 2026-12-09：不再写桌面，统一落到数据目录，与自动测试报表同一个位置。
+        Directory.CreateDirectory(AppPaths.DataDir);
         var sensor = SafeFileName(SensorName);
-        var path = Path.Combine(desktop, $"{DateTime.Now:yyyy-MM-dd HH时mm分ss秒}_{sensor}_快速测试.csv");
+        var path = Path.Combine(AppPaths.DataDir, $"{DateTime.Now:yyyy-MM-dd HH时mm分ss秒}_{sensor}_快速测试.csv");
         using var sw = new StreamWriter(path, false, Encoding.UTF8);
         sw.WriteLine("SensorType,Slot,SerialNo,Board,BoardSlotNo,P0,P50,P100,Usig_P0,Usig_P50,Usig_P100,Span,NL,FailedMetrics,TestResult");
         foreach (var row in Rows)

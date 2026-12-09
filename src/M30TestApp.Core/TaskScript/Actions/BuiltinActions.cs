@@ -1564,9 +1564,10 @@ public sealed class RunPerformanceTestAction : IAction
         var dateStr = now.ToString("yyyyMMdd");
         var timeStr = now.ToString("HHmmss");
 
-        // 现场要求（2026-12-03）：报表**只按晶圆编号命名**，文件名不再带型号，
-        // 也不再套「型号/型号-时间」两级目录 —— 文件平铺在 Data 根，桌面再放一份同名副本。
-        // 没填编号时用「序列号去掉末段工位序号」自动推导（与运行设置窗口的「自动：」一致）。
+        // 现场要求（2026-12-09 修订）：报表**只留一份**，写在 Data 目录里，桌面不再另存副本。
+        // 命名 = 录入的编号 + 时间（「编号 yyyyMMdd HHmmss.xlsx」）：
+        //   同一块板复测不会互相覆盖，按编号前缀排序也好找。
+        // 没填编号时仍用「型号/型号-时间」目录 + 型号命名（保持原行为）。
         var waferNo = TemplatePerformanceExporter.ResolveWaferNo(ctx);
         var useWaferName = !string.IsNullOrWhiteSpace(waferNo);
 
@@ -1577,7 +1578,7 @@ public sealed class RunPerformanceTestAction : IAction
         {
             Directory.CreateDirectory(AppPaths.DataDir);
             batchDir = AppPaths.DataDir;
-            waferFileName = SafePath(waferNo) + ".xlsx";
+            waferFileName = $"{SafePath(waferNo)} {dateStr} {timeStr}.xlsx";
         }
         else
         {
@@ -1598,8 +1599,9 @@ public sealed class RunPerformanceTestAction : IAction
         var serialMap = ctx.Slots.Entries.ToDictionary(s => s.Slot, s => s.SerialNo);
 
         // 报表模板由运行设置窗口「生成模板」决定：
-        //   Auto  = 自动测试模板，沿用现场既有的全性能.xlsx，桌面仍写旧版兼容 CSV（行为不变）；
-        //   Wafer = 晶圆测试模板，用「生成的数据格式」下的样例产出报表，并在桌面另存一份同名 xlsx。
+        //   Auto  = 自动测试模板，沿用现场既有的全性能.xlsx，同时写一份旧版兼容 CSV（同目录）；
+        //   Wafer = 晶圆测试模板，用「生成的数据格式」下的样例产出报表。
+        // 两种都只写 Data 目录一份，桌面不再生成任何副本。
         var templateMode = TemplatePerformanceExporter.ResolveTemplateMode(ctx.Settings);
         var waferMode = templateMode == ReportTemplateMode.Wafer;
 
@@ -1607,7 +1609,7 @@ public sealed class RunPerformanceTestAction : IAction
         {
             // 现场报表命名与样例一致：日期 时间-序号 型号(性能测试).xlsx，
             // 型号优先取运行设置窗口录入的报表型号，留空回落方案型号（去掉 M30- 前缀）。
-            // 填了晶圆编号则直接用编号命名（见上方 useWaferName）。
+            // 填了编号则用「编号 日期 时间」命名（见上方 useWaferName）。
             var templateXlsxName = useWaferName
                 ? waferFileName
                 : $"{dateStr} {timeStr}-{seq:D2} {TemplatePerformanceExporter.ResolveModelName(ctx)}(性能测试).xlsx";
@@ -1626,12 +1628,9 @@ public sealed class RunPerformanceTestAction : IAction
                 AppLog.Info("Save", $"通用 XLSX 数据保存到 {templateXlsx}");
             }
 
-            // 晶圆编号命名 / 晶圆模板：报表就这一份，桌面另存同名副本，不再写兼容 CSV。
+            // 晶圆编号命名 / 晶圆模板：报表就这一份，不再写兼容 CSV。
             if (useWaferName || waferMode)
-            {
-                CopyReportToDesktop(templateXlsx, templateXlsxName);
                 return;
-            }
 
             try
             {
@@ -1639,7 +1638,7 @@ public sealed class RunPerformanceTestAction : IAction
                 var csv = Path.Combine(batchDir, csvName);
                 ctx.Matrix.ExportCsv(csv, ctx.Columns, serialMap);
                 AppLog.Info("Save", $"兼容 CSV 数据保存到 {csv}");
-                LegacyCsvExporter.Export(ctx);
+                LegacyCsvExporter.Export(ctx, batchDir);
             }
             catch (Exception ex)
             {
@@ -1654,27 +1653,6 @@ public sealed class RunPerformanceTestAction : IAction
         var xlsx = Path.Combine(batchDir, xlsxName);
         ctx.Matrix.ExportXlsx(xlsx, ctx.Columns, serialMap);
         AppLog.Info("Save", $"数据保存到 {xlsx}");
-
-        if (useWaferName || waferMode)
-            CopyReportToDesktop(xlsx, xlsxName);
-    }
-
-    /// <summary>晶圆测试模式：把生成的报表在桌面另存一份（同名覆盖），方便现场直接取用。</summary>
-    private static void CopyReportToDesktop(string source, string fileName)
-    {
-        try
-        {
-            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            if (string.IsNullOrWhiteSpace(desktop) || !Directory.Exists(desktop)) return;
-
-            var target = Path.Combine(desktop, fileName);
-            File.Copy(source, target, overwrite: true);
-            AppLog.Info("Save", $"报表已在桌面另存一份：{target}");
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("Save", $"桌面另存报表失败: {ex.Message}");
-        }
     }
 
     private static string SafePath(string text)
