@@ -132,18 +132,21 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- 阀门配置行：通道 + 接线极性。现场各阀接线不统一，逐阀单独设置。 -->
+        <!-- 阀门配置行：通道 + 接线极性。现场各阀接线不统一，逐阀单独设置。
+             「反相」列固定 56 宽右对齐：原来 Auto 列会随下拉框宽度浮动，
+             左右两列的复选框位置对不上，看着像错位。 -->
         <DataTemplate x:Key="ValveSettingTemplate">
             <Grid Margin="0,0,16,10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="52"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="56"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="12"
                            FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Options}" SelectedItem="{Binding Value}" FontSize="12"/>
                 <CheckBox Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                          HorizontalAlignment="Right"
                           Content="反相" FontSize="11.5"
                           IsChecked="{Binding Invert, UpdateSourceTrigger=PropertyChanged}"
                           ToolTip="勾选 = 该阀接线反相：程序开阀时下发 ROUT:CLOSE、关阀时下发 ROUT:OPEN。未勾选 = ROUT:OPEN 开阀。"/>
@@ -177,33 +180,15 @@
 
     <Grid Margin="16,14,16,12">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 顶部快捷入口：最常用的几节放在第一屏，不用去左侧窄导航里翻 -->
-        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,8" Padding="10,6">
-            <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" Text="快速跳转" VerticalAlignment="Center" Margin="0,0,12,0"
-                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="方案编辑" Style="{StaticResource ConfigBtn}" MinWidth="76"
-                            Command="{Binding GotoSectionCommand}" CommandParameter="方案"
-                            ToolTip="温度点 / 压力点 / 判定限值"/>
-                    <Button Content="工位" Style="{StaticResource ConfigBtn}" MinWidth="64" Margin="8,0,0,0"
-                            Command="{Binding GotoSectionCommand}" CommandParameter="工位"/>
-                    <Button Content="设备" Style="{StaticResource ConfigBtn}" MinWidth="64" Margin="8,0,0,0"
-                            Command="{Binding GotoSectionCommand}" CommandParameter="设备"/>
-                    <Button Content="指令" Style="{StaticResource ConfigBtn}" MinWidth="64" Margin="8,0,0,0"
-                            Command="{Binding GotoSectionCommand}" CommandParameter="指令"/>
-                    <Button Content="系统设置" Style="{StaticResource ConfigBtn}" MinWidth="76" Margin="8,0,0,0"
-                            Command="{Binding GotoSectionCommand}" CommandParameter="系统设置"/>
-                </StackPanel>
-            </DockPanel>
-        </Border>
+        <!-- 顶部原来还有一条「快速跳转」按钮条（方案/工位/设备/指令/系统设置），
+             内容和左侧竖排页签完全重复，白占 40px 高度、还多出一层导航权重。
+             2026-12-09 删除，只留左侧一列页签 + 右侧内容。 -->
 
-        <TabControl x:Name="ConfigTabs" Grid.Row="1"
+        <TabControl x:Name="ConfigTabs" Grid.Row="0"
                     Style="{StaticResource SideTabControl}"
                     ItemContainerStyle="{StaticResource SideTabItem}"
                     TabStripPlacement="Left"
@@ -324,9 +309,9 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
@@ -348,6 +333,7 @@
                             </Border>
 
                             <DataGrid Grid.Row="2" ItemsSource="{Binding PressurePoints}" AutoGenerateColumns="False"
+                                      MaxHeight="200"
                                       IsReadOnly="False" CanUserAddRows="True" CanUserDeleteRows="True"
                                       GridLinesVisibility="Horizontal" Margin="0,0,0,8"
                                       BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
@@ -397,6 +383,7 @@
                             </Border>
 
                             <DataGrid Grid.Row="4" ItemsSource="{Binding TempPoints}" AutoGenerateColumns="False"
+                                      MaxHeight="200"
                                       IsReadOnly="False" CanUserAddRows="True" CanUserDeleteRows="True"
                                       GridLinesVisibility="Horizontal" Margin="0,0,0,8"
                                       BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
@@ -844,6 +831,7 @@
 
                                     <TextBlock Text="时间参数" Style="{StaticResource GroupTitle}" Margin="0,4,0,8"/>
                                     <DataGrid ItemsSource="{Binding DelaySettings}" AutoGenerateColumns="False"
+                                              MaxHeight="300" Margin="0,0,0,2"
                                               HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="False"
                                               GridLinesVisibility="Horizontal"
                                               BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
@@ -868,51 +856,57 @@
             </TabItem>
 
             <TabItem Header="压力指令">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <Border Style="{StaticResource PanelCard}" VerticalAlignment="Top">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <TextBlock Text="压力控制器指令" Style="{StaticResource PanelTitleText}"/>
-                            </Border>
-                            <Grid Margin="12,10,12,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="220"/>
-                                    <ColumnDefinition Width="16"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
+                <!-- 布局 v3：型号栏与指令表合成一张卡（原来两张卡、两个标题，多一层分隔）。
+                     ItemsControl 必须 VerticalAlignment=Top：否则 ScrollViewer 会把它拉到视口高度，
+                     UniformGrid 再把行高均分，每个输入框上下各空一大块。 -->
+                <Border Style="{StaticResource PanelCard}" VerticalAlignment="Top" Margin="0,4,0,0">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
+                            <TextBlock Text="压力控制器指令" Style="{StaticResource PanelTitleText}"/>
+                        </Border>
 
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="型号" Style="{StaticResource FieldLabel}"/>
-                                    <ComboBox ItemsSource="{Binding PressureModels}"
-                                              SelectedItem="{Binding PressureModelName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                              Text="{Binding PressureModelName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                              IsEditable="True"/>
-                                    <Button Content="新增型号" Style="{StaticResource ConfigBtn}" Margin="0,8,0,0"
-                                            Command="{Binding AddPressureModelCommand}"
-                                            ToolTip="以当前型号的指令为模板新增一个压力控制器型号，写入 Command.ini"/>
-                                    <Button Content="删除型号" Style="{StaticResource ConfigBtn}" Margin="0,6,0,0"
-                                            Command="{Binding DeletePressureModelCommand}"
-                                            ToolTip="从 Command.ini 删除当前压力控制器型号及其全部指令"/>
-                                </StackPanel>
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="0,0,0,1" Background="{DynamicResource PanelHeaderBrush}">
+                            <StackPanel Orientation="Horizontal" Margin="12,8,12,8" VerticalAlignment="Center">
+                                <TextBlock Text="型号" VerticalAlignment="Center" Margin="0,0,8,0"
+                                           Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
+                                <ComboBox Width="240" VerticalAlignment="Center"
+                                          ItemsSource="{Binding PressureModels}"
+                                          SelectedItem="{Binding PressureModelName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          Text="{Binding PressureModelName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          IsEditable="True"/>
+                                <Button Content="新增型号" Style="{StaticResource ConfigBtn}" Margin="8,0,0,0"
+                                        Command="{Binding AddPressureModelCommand}"
+                                        ToolTip="以当前型号的指令为模板新增一个压力控制器型号，写入 Command.ini"/>
+                                <Button Content="删除型号" Style="{StaticResource ConfigBtn}" Margin="6,0,0,0"
+                                        Command="{Binding DeletePressureModelCommand}"
+                                        ToolTip="从 Command.ini 删除当前压力控制器型号及其全部指令"/>
+                                <TextBlock Text="每个型号一整套指令；改完点右下角保存写回 Command.ini"
+                                           VerticalAlignment="Center" Margin="16,0,0,0"
+                                           Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Border>
 
-                                <ItemsControl Grid.Column="2" ItemsSource="{Binding PressureCommandSettings}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Margin="0,0,12,10">
-                                                <TextBlock Text="{Binding Name}" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox Text="{Binding Command, UpdateSourceTrigger=PropertyChanged}"
-                                                         FontFamily="Consolas"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </Grid>
-                        </DockPanel>
-                    </Border>
-                </ScrollViewer>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding PressureCommandSettings}"
+                                          VerticalAlignment="Top" Margin="12,12,12,12">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,12,10">
+                                            <TextBlock Text="{Binding Name}" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox Text="{Binding Command, UpdateSourceTrigger=PropertyChanged}"
+                                                     FontFamily="Consolas"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
             </TabItem>
 
             <!-- 1. 设备 -->
@@ -921,7 +915,9 @@
                 <Grid Margin="0,4,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*" MinHeight="200"/>
+                        <!-- 设备地址表按内容高度走：原来 Height="*" 会把 9 行表格拉到整屏高，
+                             表体下方一大片空行，下面的通道分配卡被顶到屏幕最底下 -->
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -972,6 +968,7 @@
                             </Border>
                             <!-- IsReadOnly 必须显式关掉：主题里全局 DataGrid 样式默认只读，否则地址改不动 -->
                             <DataGrid ItemsSource="{Binding DeviceConfig.Rows}" BorderThickness="0"
+                                      MaxHeight="420"
                                       AutoGenerateColumns="False"
                                       IsReadOnly="False"
                                       CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
@@ -1107,7 +1104,8 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="220"/>
                                 <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="280"/>
+                                <ColumnDefinition Width="320"/>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
@@ -1117,33 +1115,34 @@
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="设备型号" Style="{StaticResource FieldLabel}"/>
+                                <!-- 原来用 DisplayMemberPath：主题里换过 ComboBox 模板后它不生效，
+                                     选中项回落成 ToString()，现场看到的是「M30TestApp.Wpf.ViewModels.…」。
+                                     改用显式 ItemTemplate，同时把类型也带出来。 -->
                                 <ComboBox ItemsSource="{Binding CommandModels}"
-                                          SelectedItem="{Binding SelectedModelCommand, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          DisplayMemberPath="Model"/>
-                                <Grid Margin="0,6,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Content="新增型号" Style="{StaticResource ConfigBtn}"
-                                            Command="{Binding AddCommandModelCommand}"
-                                            ToolTip="为当前设备类型新增型号：复制当前型号的指令作为模板，写入 Command.ini"/>
-                                    <Button Grid.Column="2" Content="删除型号" Style="{StaticResource ConfigBtn}"
-                                            Command="{Binding DeleteCommandModelCommand}"
-                                            ToolTip="从 Command.ini 删除当前型号及其全部指令"/>
-                                </Grid>
+                                          SelectedItem="{Binding SelectedModelCommand, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                             </StackPanel>
-                            <TextBlock Grid.Column="3"
-                                       Text="{Binding SelectedModelCommand.DisplayName}"
-                                       VerticalAlignment="Bottom"
-                                       Foreground="{DynamicResource MutedBrush}"
-                                       FontSize="12"
-                                       Margin="12,0,0,8"/>
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Bottom"
+                                        Margin="8,0,0,0">
+                                <Button Content="新增型号" Style="{StaticResource ConfigBtn}"
+                                        Command="{Binding AddCommandModelCommand}"
+                                        ToolTip="为当前设备类型新增型号：复制当前型号的指令作为模板，写入 Command.ini"/>
+                                <Button Content="删除型号" Style="{StaticResource ConfigBtn}" Margin="6,0,0,0"
+                                        Command="{Binding DeleteCommandModelCommand}"
+                                        ToolTip="从 Command.ini 删除当前型号及其全部指令"/>
+                            </StackPanel>
                         </Grid>
 
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,0,12,12">
-                            <ItemsControl ItemsSource="{Binding SelectedModelCommand.Templates}">
+                            <!-- VerticalAlignment=Top 必须有：否则 ScrollViewer 把 ItemsControl 拉到视口高度，
+                                 UniformGrid 再均分行高，每格上下都空一大块 -->
+                            <ItemsControl ItemsSource="{Binding SelectedModelCommand.Templates}"
+                                          VerticalAlignment="Top">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <UniformGrid Columns="2"/>
@@ -1883,22 +1882,22 @@
             </TabItem>
         </TabControl>
 
-        <!-- ────────── Bottom action bar ────────── -->
-        <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                CornerRadius="8"
-                Padding="12,8" Margin="0,10,0,0"
-                Effect="{DynamicResource CardShadow}">
+        <!-- ────────── 底部操作条 ──────────
+             原来是横贯整宽 + 圆角 + 阴影的「第二张卡」，视觉重量和内容区平级。
+             现在压成一条工具栏：无圆角、无阴影、只有上边一条分隔线。 -->
+        <Border Grid.Row="1" Background="Transparent"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+                Padding="0,8,0,0" Margin="0,8,0,0">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center"
-                           Foreground="{DynamicResource MutedBrush}"
-                           Text="保存将写入 Command.ini、Setting.ini、方案 ini 与工位对应表.csv"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="重载" Style="{StaticResource GhostButton}" Padding="14,4"
+                    <Button Content="重载" Style="{StaticResource GhostButton}" Height="28" Padding="14,0"
                             Command="{Binding ReloadCommand}"/>
-                    <Button Content="保存" Style="{StaticResource SaveButton}" Padding="24,6" Margin="8,0,0,0"
+                    <Button Content="保存" Style="{StaticResource SaveButton}" Height="28" Padding="24,0" Margin="8,0,0,0"
                             Command="{Binding SaveCommand}"/>
                 </StackPanel>
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                           Text="保存将写入 Command.ini、Setting.ini、方案 ini 与工位对应表.csv"/>
             </DockPanel>
         </Border>
     </Grid>

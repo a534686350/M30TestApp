@@ -1,4 +1,4 @@
-<Window x:Class="M30TestApp.Wpf.MainWindow"
+﻿<Window x:Class="M30TestApp.Wpf.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -270,6 +270,8 @@
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <!-- 主操作 -->
+                    <!-- 原来是两个纯图标方块（只有 ToolTip），禁用态下 Opacity 0.4 几乎看不见内容，
+                         现场根本认不出哪个是开始。改成图标 + 文字。 -->
                     <Grid DockPanel.Dock="Top" Margin="12,12,12,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -278,12 +280,26 @@
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Style="{StaticResource NavActionButton}"
                                 Background="{DynamicResource SuccessBrush}"
-                                Content="&#xE768;" Command="{Binding StartSelectedRunCommand}"
-                                ToolTip="开始测试（F5）"/>
+                                Command="{Binding StartSelectedRunCommand}"
+                                ToolTip="开始测试（F5）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="开始" FontSize="12" Margin="5,0,0,0" Foreground="White" VerticalAlignment="Center"
+                                           FontFamily="Microsoft YaHei UI"/>
+                            </StackPanel>
+                        </Button>
                         <Button Grid.Column="2" Style="{StaticResource NavActionButton}"
                                 Background="{DynamicResource ErrorBrush}"
-                                Content="&#xE71A;" Command="{Binding StopSelectedRunCommand}"
-                                ToolTip="停止当前测试"/>
+                                Command="{Binding StopSelectedRunCommand}"
+                                ToolTip="停止当前测试">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE71A;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="停止" FontSize="12" Margin="5,0,0,0" Foreground="White" VerticalAlignment="Center"
+                                           FontFamily="Microsoft YaHei UI"/>
+                            </StackPanel>
+                        </Button>
                     </Grid>
                     <TextBlock DockPanel.Dock="Top" Text="运行控制" HorizontalAlignment="Center"
                                FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource MutedBrush}"

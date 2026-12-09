@@ -791,7 +791,7 @@
                         <!-- 分组留白加大后总高度会超出窗口，套 ScrollViewer 兜底；
                              去掉 VerticalAlignment=Top 让 Border 撑满，否则 ScrollViewer 没有可滚高度。
                              用 StackPanel 而不是 TabPanel：竖排时 TabPanel 会吃掉/错位各 TabItem 的 Margin。 -->
-                        <Border Grid.Column="0" Width="160"
+                        <Border Grid.Column="0" Width="184"
                                 Background="{DynamicResource SidebarHeaderBrush}"
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
                             <ScrollViewer VerticalScrollBarVisibility="Auto"
@@ -808,11 +808,11 @@
     </Style>
 
     <Style x:Key="SideTabItem" TargetType="TabItem">
-        <!-- 排版 v2：分组标题留白加大、子项缩进 8px，让「分组 → 子项」的层级看得出来 -->
-        <Setter Property="Padding" Value="24,0"/>
+        <!-- 排版 v3：栏宽 184 + 左右内边距 20，保证「设备与指令」「工位与流程」这类 5-6 字项单行不折词 -->
+        <Setter Property="Padding" Value="20,0"/>
         <!-- 必须用 MinHeight：固定 Height 会把「分组标题 + 子项」压扁，子项互相重叠 -->
         <Setter Property="MinHeight" Value="32"/>
-        <Setter Property="MinWidth" Value="160"/>
+        <Setter Property="MinWidth" Value="184"/>
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeNormal}"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -823,9 +823,9 @@
                     <StackPanel>
                         <!-- 分组标题：只在设了 Tag 的组首项上出现（Tag 为空则整块折叠） -->
                         <TextBlock x:Name="GrpTitle" Text="{TemplateBinding Tag}"
-                                   FontSize="10.5" FontWeight="Bold"
+                                   FontSize="10.5" FontWeight="Bold" TextWrapping="NoWrap"
                                    Foreground="{DynamicResource MutedBrush}"
-                                   Margin="16,8,0,4"/>
+                                   Margin="20,10,0,4"/>
                         <Border x:Name="Bd" Background="Transparent"
                                 BorderBrush="Transparent" BorderThickness="3,0,0,0"
                                 Padding="{TemplateBinding Padding}">

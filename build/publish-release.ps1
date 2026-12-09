@@ -2,10 +2,12 @@
     [string]$Version = "",
     [string]$Runtime = "win-x64",
     [switch]$SkipBuild,
-    # 默认只发 1.9 MB 的精简包 —— Gitee 附件配额 1 GB，完整包 65 MB 撑不了几版。
-    # 有新机器要装机、需要完整包时再加这个开关：
-    #   publish-release.ps1 -WithFull
-    [switch]$WithFull
+    # 默认发**完整包**（自包含 .NET 8，约 65 MB）—— 现场机器解压即用，
+    # 不用先装 .NET 8 Desktop Runtime。2026-12-09 老板定：
+    # 「上传下载还是回到以前的下载整体完整包，几十 M 那种，优先 gitee」。
+    # 需要小包（目标机已装运行时）时再加这个开关：
+    #   publish-release.ps1 -WithFramework
+    [switch]$WithFramework
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,23 +33,23 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 }
 
 $releaseRoot = Join-Path $root "artifacts\release"
+# 完整包（自包含，约 65 MB）：默认发布。现场机器不用装 .NET 运行时。
 $zipPath = Join-Path $releaseRoot "M30TestApp.V2-v$Version-$Runtime-self-contained.zip"
-# 精简包（framework-dependent，约 1.9 MB）：目标机装过一次 .NET 8 桌面运行时就够。
-# **默认只发这个** —— 完整包 65 MB，Gitee 1 GB 配额扛不住每版都发。
+# 精简包（framework-dependent，约 1.9 MB）：仅在 -WithFramework 时附带。
 $zipPathFramework = Join-Path $releaseRoot "M30TestApp.V2-v$Version-$Runtime-framework.zip"
 
 if (-not $SkipBuild) {
-    & (Join-Path $PSScriptRoot "package-framework.ps1") -Runtime $Runtime
-    if ($WithFull) {
-        & (Join-Path $PSScriptRoot "package-self-contained.ps1") -Runtime $Runtime
+    & (Join-Path $PSScriptRoot "package-self-contained.ps1") -Runtime $Runtime
+    if ($WithFramework) {
+        & (Join-Path $PSScriptRoot "package-framework.ps1") -Runtime $Runtime
     }
 }
 
-if (-not (Test-Path -LiteralPath $zipPathFramework)) {
-    throw "精简包不存在：$zipPathFramework"
+if (-not (Test-Path -LiteralPath $zipPath)) {
+    throw "完整包不存在：$zipPath"
 }
-if ($WithFull -and -not (Test-Path -LiteralPath $zipPath)) {
-    throw "指定了 -WithFull，但完整包不存在：$zipPath"
+if ($WithFramework -and -not (Test-Path -LiteralPath $zipPathFramework)) {
+    throw "指定了 -WithFramework，但精简包不存在：$zipPathFramework"
 }
 
 $ghToken = $env:GH_TOKEN
@@ -85,35 +87,26 @@ if ([string]::IsNullOrWhiteSpace($giteeToken)) {
 }
 
 $releaseNotes = @"
-v1.2.57 更新 —— 缺表格控件时直接弹下载地址
+v1.2.58 更新 —— 配置页整体布局重排
 
-【新功能】
-- 程序启动发现本机没装 WebView2 运行时，直接弹窗把下载地址摆在眼前，
-  点「打开下载页」就自动开浏览器去装，不用再去别处找。
-- 每个版本只弹一次（升级后会再弹一次）；装好运行时之后检测直接通过，不会再出现。
-- 工位表同时照常自动降级为兼容表格，不影响干活。
+【界面】
+- 系统配置页砍掉一层导航：顶部那条「快速跳转」（方案/工位/设备/指令/系统设置）
+  和左侧竖排页签完全重复，已删除。现在只剩「全局左栏 + 配置页一列页签」两层。
+- 左侧页签加宽到 184，修掉「设备与指/令」「工位与流/程」这种断词。
+- 压力指令页重排：型号栏挪到卡片顶部横排，指令从 2 列 × 6 行改成 3 列 × 5 行；
+  原来左栏 220px 只放 1 个下拉、右栏纵向被撑得很稀的问题一并解决。
+- 设备页 / 方案页点位表 / 气路页时间参数表：不再被拉伸到整屏高，
+  按内容收住、超出时表内滚动。原来 3 行数据的空表能占掉半屏。
+- 底部保存条压成一条工具栏（去圆角、去阴影），不再像第二张卡片。
 
-【上一版 v1.2.56 主要内容】
-- 修复万用表方案误报「电路板连接失败 COM3」：设备预检挪到「选择运行方案」
-  应用之后执行，万用表方案会把电路板 / DAC 标成「未启用」而不是异常。
-- 模式没配过时按方案脚本判断（Run:DmmAutoTest 即万用表方案）。
+【修复】
+- 设备型号下拉显示成 M30TestApp.Wpf.ViewModels.ModelCommandsVm：
+  换过 ComboBox 模板后 DisplayMemberPath 不生效，改成显式 ItemTemplate。
+- 左上「开始 / 停止」只有图标、禁用态几乎看不见：改成图标 + 文字。
 
-【v1.2.55 主要内容】
-- 工位表页「工位范围」+「套用」：输入 19-25 就只留这 7 个工位，
-  通道与 973 台号按工位号自动对位（19 号 → 973-2 的 101 / 电源 301）。
-- 报表只按晶圆编号命名：去掉「型号」输入框，文件名与 C 列只用晶圆号，
-  不再生成「型号/型号-时间」目录，文件平铺 + 桌面副本。
-- 配置页「气路与参数 → 阀门配置」加阀门状态面板：勾完「反相」立刻能看到
-  「正常 · 开=OPEN」/「反相 · 开=CLOSE」，可点开关、可刷新实际状态。
-- 回退 v1.2.53 的 USB 通讯改动（现场确认那次报错是没装采集板卡，不是通讯问题），
-  保留 v1.2.51 的 USB 接法支持。
-- 新增免费总控制台方案（安装包外，见仓库 server 目录）：
-  · Windows 内网：任意一台电脑双击 start-hub.bat 就能当控制台，不花钱；
-  · 免费云：server\cloudflare 下的 Workers + D1 版本，不用买服务器。
-
-【升级注意】
-- 想只测某一段工位，用「工位范围」套用；恢复全部就输入 1-50 再套用一次，序列号会回填。
-- 报表文件名变了：填了晶圆编号就是「晶圆编号.xlsx」，同名会覆盖，注意别重号。
+【发布】
+- 下载包回到整体完整包（自包含 .NET 8，解压即用，不用先装运行时），优先发 Gitee。
+  目标机已装 .NET 8 桌面运行时的，可用精简包（需打包时加 -WithFramework 附带）。
 
 
 Self-contained win-x64 build. .NET 8.0 runtime is included.
@@ -358,12 +351,12 @@ $tag = "v$Version"
 $title = "M30TestApp V2 v$Version"
 
 Write-Host "Publishing $title ..."
-Write-Host "Zip: $zipPathFramework（精简包，默认发布）"
-if ($WithFull) { Write-Host "Zip: $zipPath（完整包）" }
+Write-Host "Zip: $zipPath（完整包，默认发布）"
+if ($WithFramework) { Write-Host "Zip: $zipPathFramework（精简包）" }
 
-$assets = @($zipPathFramework)
-if ($WithFull -and (Test-Path -LiteralPath $zipPath)) {
-    $assets += $zipPath
+$assets = @($zipPath)
+if ($WithFramework -and (Test-Path -LiteralPath $zipPathFramework)) {
+    $assets += $zipPathFramework
 }
 
 # 现场多数环境只有 Gitee 能通 —— **Gitee 先发**，它失败才算整体失败；
