@@ -228,11 +228,14 @@
                                             <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
                                         <Button Grid.Row="0" Grid.Column="0" Content="新建方案" Style="{StaticResource ConfigBtn}"
-                                                Command="{Binding NewPlanFolderCommand}"/>
-                                        <Button Grid.Row="0" Grid.Column="2" Content="新建传感器型号" Style="{StaticResource ConfigBtn}"
-                                                Command="{Binding NewSensorModelCommand}"/>
-                                        <Button Grid.Row="1" Grid.Column="0" Content="删除传感器型号" Style="{StaticResource ConfigBtn}"
-                                                Margin="0,6,0,0" Command="{Binding DeletePlanCommand}"/>
+                                                Command="{Binding NewPlanFolderCommand}"
+                                                ToolTip="弹框输入方案名，建同名文件夹并生成一个默认型号「默认」"/>
+                                        <Button Grid.Row="0" Grid.Column="2" Content="新建型号" Style="{StaticResource ConfigBtn}"
+                                                Command="{Binding NewSensorModelCommand}"
+                                                ToolTip="在当前方案文件夹里再加一个传感器型号（默认 3 压力点 + 1 温度点）"/>
+                                        <Button Grid.Row="1" Grid.Column="0" Content="删除当前方案" Style="{StaticResource ConfigBtn}"
+                                                Margin="0,6,0,0" Command="{Binding DeletePlanCommand}"
+                                                ToolTip="删除下拉里选中的这个方案文件；文件夹删空时会问要不要连空文件夹一起删"/>
                                         <Button Grid.Row="1" Grid.Column="2" Content="完整流程" Style="{StaticResource ConfigBtn}"
                                                 Margin="0,6,0,0" Command="{Binding UsePerformanceFlowCommand}"/>
                                     </Grid>

@@ -442,93 +442,148 @@ public sealed partial class ConfigViewModel : ViewModelBase
         }
     }
 
-    private void NewPlan()
+    /// <summary>新建方案/型号时用的默认内容（3 个压力点 + 1 个温度点，走完整性能流程）。</summary>
+    private static TestPlan CreateDefaultPlan(string name, string folderName)
     {
-        var newPlan = new TestPlan
+        var plan = new TestPlan
         {
-            Name = $"plan_{DateTime.Now:yyyyMMdd_HHmmss}",
+            Name = name,
+            FolderName = folderName,
             SensorType = "M30-NEW",
             PressureUnit = "kPa",
             Precision = 0.05f,
             TaskScript = "Run:PerformanceTest",
         };
-        newPlan.PressurePoints.Add(new PressurePoint("P1", 0));
-        newPlan.PressurePoints.Add(new PressurePoint("P2", 50));
-        newPlan.PressurePoints.Add(new PressurePoint("P3", 100));
-        newPlan.TempPoints.Add(new TempPoint("T1", 25));
-
-        // 必须立刻落盘。自动测试的「方案」下拉是扫磁盘的（PlanCatalog.List），
-        // 以前这里只 SetPlan 到内存，文件根本没生成 —— 新建完去自动测试，下拉里找不到。
-        var folderName = CleanPathName(
-            string.IsNullOrWhiteSpace(_selectedPlanFolder) ? DefaultPlanFolder : _selectedPlanFolder);
-        newPlan.FolderName = folderName;
-        var folder = Path.Combine(AppPaths.TestConfigDir, folderName);
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, newPlan.Name + ".ini");
-        newPlan.Save(path);
-
-        SetPlan(newPlan);
-
-        // 界面状态跟着新文件走，否则「保存」会把旧方案名当来源、改名迁移时找错文件。
-        _selectedPlanFolder = folderName;
-        _loadedPlanFolder = folderName;
-        OnPropertyChanged(nameof(SelectedPlanFolder));
-        _selectedSensorModelFile = newPlan.Name;
-        _loadedSensorModelFile = newPlan.Name;
-        OnPropertyChanged(nameof(SelectedSensorModelFile));
-        RefreshPlanFolders();
-        RefreshSensorModelFiles();
-
-        AppLog.Info("Config", $"已创建新方案 {newPlan.Name}，写入 {path}");
+        plan.PressurePoints.Add(new PressurePoint("P1", 0));
+        plan.PressurePoints.Add(new PressurePoint("P2", 50));
+        plan.PressurePoints.Add(new PressurePoint("P3", 100));
+        plan.TempPoints.Add(new TempPoint("T1", 25));
+        return plan;
     }
 
-    /// <summary>没有选中方案文件夹时，新方案落到这个子目录（与保存时的默认值一致）。</summary>
-    private const string DefaultPlanFolder = "M30测试";
-
-
+    /// <summary>
+    /// 新建方案 = 建一个方案文件夹 + 在里面落一个默认型号 ini。
+    /// 2026-12-09 修：以前这里只 Directory.CreateDirectory，不生成 ini ——
+    /// 而左侧「方案」下拉是扫磁盘 ini 的（PlanCatalog.List），新建完下拉里什么都没有，
+    /// 现场以为没建成，还会留下一个永远用不上的空文件夹。
+    /// 名字也不再用时间戳，改成弹框让现场自己起。
+    /// </summary>
     private void NewPlanFolder()
     {
-        var folderName = $"Plan_{DateTime.Now:yyyyMMdd_HHmmss}";
-        var folderPath = Path.Combine(AppPaths.TestConfigDir, folderName);
-        Directory.CreateDirectory(folderPath);
-        RefreshPlanFolders();
-        _selectedPlanFolder = folderName;
-        OnPropertyChanged(nameof(SelectedPlanFolder));
-        AppLog.Info("Config", $"已创建新方案文件夹 {folderName}");
-    }
+        var input = TextInputDialog.Prompt("新建方案", "方案名称",
+            $"方案_{DateTime.Now:MMdd_HHmm}",
+            "会在配置目录下建同名文件夹，并生成一个默认型号「默认」。");
+        if (string.IsNullOrWhiteSpace(input)) return;
 
-    private void NewSensorModel()
-    {
-        if (string.IsNullOrWhiteSpace(_selectedPlanFolder))
+        var folderName = CleanPathName(input);
+        var folderPath = Path.Combine(AppPaths.TestConfigDir, folderName);
+        if (Directory.Exists(folderPath))
         {
-            AppDialog.Show("请先选择一个方案文件夹", "新建传感器型号", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show($"方案「{folderName}」已存在，换个名字。", "新建方案",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        var sensorModelName = $"Sensor_{DateTime.Now:yyyyMMdd_HHmmss}";
-        var folderPath = Path.Combine(AppPaths.TestConfigDir, _selectedPlanFolder);
-        var filePath = Path.Combine(folderPath, sensorModelName + ".ini");
-
-        var newPlan = new TestPlan
+        try
         {
-            Name = sensorModelName,
-            SensorType = "M30-NEW",
-            PressureUnit = "kPa",
-            Precision = 0.05f,
-            TaskScript = "Run:PerformanceTest",
-        };
-        newPlan.PressurePoints.Add(new PressurePoint("P1", 0));
-        newPlan.PressurePoints.Add(new PressurePoint("P2", 50));
-        newPlan.PressurePoints.Add(new PressurePoint("P3", 100));
-        newPlan.TempPoints.Add(new TempPoint("T1", 25));
+            Directory.CreateDirectory(folderPath);
+            var plan = CreateDefaultPlan("默认", folderName);
+            var path = Path.Combine(folderPath, plan.Name + ".ini");
+            plan.Save(path);
 
-        newPlan.Save(filePath);
-        RefreshSensorModelFiles();
-        _selectedSensorModelFile = sensorModelName;
-        OnPropertyChanged(nameof(SelectedSensorModelFile));
-        SetPlan(newPlan);
-        AppLog.Info("Config", $"已创建新传感器型号 {sensorModelName} 在方案 {_selectedPlanFolder}");
+            SetPlan(plan);
+            _selectedPlanFolder = folderName;
+            _loadedPlanFolder = folderName;
+            _selectedSensorModelFile = plan.Name;
+            _loadedSensorModelFile = plan.Name;
+            OnPropertyChanged(nameof(SelectedPlanFolder));
+            OnPropertyChanged(nameof(SelectedSensorModelFile));
+            RefreshPlanFolders();
+            RefreshSensorModelFiles();
+
+            // 下拉同步到新建的这一项，否则界面还显示上一个方案，保存时容易存错地方。
+            var entry = PlanCatalog.Find(plan);
+            if (entry is not null)
+            {
+                _selectedPlanDisplay = entry.Display;
+                OnPropertyChanged(nameof(SelectedPlanDisplay));
+            }
+
+            AppLog.Info("Config", $"已创建方案 {folderName}，写入 {path}");
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show($"新建方案失败：{ex.Message}", "新建方案",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
+
+    /// <summary>
+    /// 在「当前方案文件夹」里新建一个传感器型号。
+    /// 2026-12-09 修：名字改成弹框输入；补上 _loadedSensorModelFile，
+    /// 否则保存时改名迁移会拿旧文件名当来源，把上一个型号挪走。
+    /// </summary>
+    private void NewSensorModel()
+    {
+        // 选的是根目录方案（folder 为空）时，新型号也建在根目录，不再拦「请先选择方案文件夹」。
+        var folderName = _selectedPlanFolder;
+        var input = TextInputDialog.Prompt("新建传感器型号", "型号名称",
+            $"型号_{DateTime.Now:MMdd_HHmm}",
+            string.IsNullOrWhiteSpace(folderName) ? "建在配置目录根下。" : $"建在方案「{folderName}」下。");
+        if (string.IsNullOrWhiteSpace(input)) return;
+
+        var modelName = CleanPathName(input);
+        var folderPath = string.IsNullOrWhiteSpace(folderName)
+            ? AppPaths.TestConfigDir
+            : Path.Combine(AppPaths.TestConfigDir, folderName);
+        var filePath = Path.Combine(folderPath, modelName + ".ini");
+        if (File.Exists(filePath))
+        {
+            AppDialog.Show($"型号「{modelName}」已存在，换个名字。", "新建传感器型号",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folderPath);
+            var plan = CreateDefaultPlan(modelName, folderName);
+            plan.Save(filePath);
+
+            SetPlan(plan);
+            _selectedSensorModelFile = modelName;
+            _loadedSensorModelFile = modelName;
+            _loadedPlanFolder = folderName;
+            OnPropertyChanged(nameof(SelectedSensorModelFile));
+            RefreshPlanFolders();
+            RefreshSensorModelFiles();
+
+            var entry = PlanCatalog.Find(plan);
+            if (entry is not null)
+            {
+                _selectedPlanDisplay = entry.Display;
+                OnPropertyChanged(nameof(SelectedPlanDisplay));
+            }
+
+            AppLog.Info("Config", $"已创建型号 {modelName} 在 {folderPath}");
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show($"新建型号失败：{ex.Message}", "新建传感器型号",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>
+    /// 删除当前方案文件（型号 ini）。
+    /// 2026-12-09 修三处：
+    ///   1. 删完先 RefreshSensorModelFiles 再选下一个 —— 以前直接拿旧列表 [0] 去加载，
+    ///      删的正好是第一个时加载一个已删除的文件，静默失败，界面还显示已删方案，
+    ///      再点保存就把它写回去了（删了又活）。
+    ///   2. 判断条件从 PlanFolders.Count（文件夹数）改成 SensorModelFiles.Count（型号数），
+    ///      一个文件夹只有一个型号时会误走新建分支。
+    ///   3. 文件夹删空后不再自动新建时间戳方案，改成明确提示。
+    /// </summary>
     private void DeletePlan()
     {
         var name = Plan.Name;
@@ -545,19 +600,60 @@ public sealed partial class ConfigViewModel : ViewModelBase
         var result = AppDialog.Show($"确定要删除方案「{name}」吗？\n此操作不可撤销。", "删除方案",
             MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (result != MessageBoxResult.Yes) return;
+
         try
         {
+            var folderName = _selectedPlanFolder;
             File.Delete(path);
-    
-            if (PlanFolders.Count > 0)
-            {
-                LoadPlanByFile(SensorModelFiles[0]);
-            }
-            else
-            {
-                NewPlan();
-            }
             AppLog.Info("Config", $"已删除方案 {name}");
+
+            // 用全量索引挑下一个：不依赖 _selectedPlanFolder —— 根目录方案的 folder 是空串，
+            // 按空 folder 拼路径会指到 TestConfig 根目录本身（下面删空文件夹就会误删整个方案库）。
+            RefreshPlanFolders();
+            RefreshSensorModelFiles();
+
+            var all = PlanCatalog.List();
+            if (all.Count > 0)
+            {
+                var next = all.FirstOrDefault(e => e.Folder == folderName) ?? all[0];
+                if (File.Exists(next.Path))
+                {
+                    var plan = TestPlan.Load(next.Path);
+                    SetPlan(plan);
+                    _selectedPlanFolder = next.Folder;
+                    _loadedPlanFolder = next.Folder;
+                    _selectedSensorModelFile = next.Name;
+                    _loadedSensorModelFile = next.Name;
+                    _selectedPlanDisplay = next.Display;
+                    OnPropertyChanged(nameof(SelectedPlanFolder));
+                    OnPropertyChanged(nameof(SelectedSensorModelFile));
+                    OnPropertyChanged(nameof(SelectedPlanDisplay));
+                }
+            }
+
+            // 只有「子文件夹」才谈得上删空文件夹：根目录方案没有自己的文件夹可删。
+            if (!string.IsNullOrWhiteSpace(folderName))
+            {
+                var folderPath = Path.Combine(AppPaths.TestConfigDir, folderName);
+                var stillHasIni = Directory.Exists(folderPath)
+                                  && Directory.GetFiles(folderPath, "*.ini").Length > 0;
+                if (Directory.Exists(folderPath) && !stillHasIni)
+                {
+                    var removeFolder = AppDialog.Show(
+                        $"方案「{folderName}」下已经没有型号了。\n要同时删除这个空文件夹吗？",
+                        "删除方案", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+                    if (removeFolder == MessageBoxResult.Yes)
+                    {
+                        Directory.Delete(folderPath, recursive: true);
+                        AppLog.Info("Config", $"已删除空方案文件夹 {folderName}");
+                        RefreshPlanFolders();
+                        _selectedPlanFolder = "";
+                        _loadedPlanFolder = "";
+                        OnPropertyChanged(nameof(SelectedPlanFolder));
+                    }
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -663,9 +759,28 @@ public sealed partial class ConfigViewModel : ViewModelBase
     /// <summary>启动时自动选中当前方案所在的文件夹和传感器型号。</summary>
     private void AutoSelectCurrentPlan()
     {
+        // 先用扁平索引定位：能覆盖「根目录方案」这种情况 —— 按文件夹逐个找时，
+        // 根目录方案的 folder 是空串，找不到就会误落到第一个文件夹，界面显示和实际方案对不上。
+        var entry = PlanCatalog.Find(Plan);
+        if (entry is not null)
+        {
+            _loadingPlan = true;
+            _selectedPlanFolder = entry.Folder;
+            _loadedPlanFolder = entry.Folder;
+            _selectedSensorModelFile = entry.Name;
+            _loadedSensorModelFile = entry.Name;
+            _selectedPlanDisplay = entry.Display;
+            RefreshSensorModelFiles();
+            OnPropertyChanged(nameof(SelectedPlanFolder));
+            OnPropertyChanged(nameof(SelectedSensorModelFile));
+            OnPropertyChanged(nameof(SelectedPlanDisplay));
+            _loadingPlan = false;
+            return;
+        }
+
         if (PlanFolders.Count == 0) return;
 
-        // 找到包含当前方案的文件夹
+        // 索引里没有（方案文件还没落盘）：退回按文件夹猜一个
         var planName = Plan.Name;
         string? matchFolder = null;
         foreach (var folder in PlanFolders)
@@ -673,7 +788,6 @@ public sealed partial class ConfigViewModel : ViewModelBase
             var path = Path.Combine(AppPaths.TestConfigDir, folder, planName + ".ini");
             if (File.Exists(path)) { matchFolder = folder; break; }
         }
-        // 没找到就选第一个文件夹
         matchFolder ??= PlanFolders[0];
 
         _loadingPlan = true;
@@ -746,7 +860,11 @@ public sealed partial class ConfigViewModel : ViewModelBase
         _loadingPlan = false;
     }
 
-    private void SavePlan()
+    /// <summary>
+    /// 保存当前方案。返回 false = 被重名保护拦下，调用方应中止本次保存。
+    /// 2026-12-09 修：以前改名撞上已存在的文件时，不报错也不提示，直接 Plan.Save 覆盖别人的方案。
+    /// </summary>
+    private bool SavePlan()
     {
         Plan.PressurePoints.Clear();
         foreach (var pp in PressurePoints) Plan.PressurePoints.Add(pp);
@@ -758,19 +876,27 @@ public sealed partial class ConfigViewModel : ViewModelBase
         Plan.Name = name;
         Plan.SensorType = name;
 
-        var folderName = CleanPathName(string.IsNullOrWhiteSpace(_selectedPlanFolder) ? DefaultPlanFolder : _selectedPlanFolder);
+        var folderName = _selectedPlanFolder;   // 空串 = TestConfig 根目录下的方案，保存时仍留在根目录
         Plan.FolderName = folderName;
-        var folder = Path.Combine(AppPaths.TestConfigDir, folderName);
+        var folder = string.IsNullOrWhiteSpace(folderName)
+            ? AppPaths.TestConfigDir
+            : Path.Combine(AppPaths.TestConfigDir, folderName);
         Directory.CreateDirectory(folder);
         var oldName = string.IsNullOrWhiteSpace(_loadedSensorModelFile) ? name : _loadedSensorModelFile;
         var oldPath = Path.Combine(folder, oldName + ".ini");
         var path = Path.Combine(folder, name + ".ini");
-        if (!string.Equals(oldName, name, StringComparison.OrdinalIgnoreCase) &&
-            File.Exists(oldPath) &&
-            !File.Exists(path))
+        var renaming = !string.Equals(oldName, name, StringComparison.OrdinalIgnoreCase);
+
+        if (renaming && File.Exists(path))
         {
-            File.Move(oldPath, path);
+            AppDialog.Show($"方案文件夹里已经有「{name}」了，换一个名称再保存。", "保存方案",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
         }
+
+        if (renaming && File.Exists(oldPath))
+            File.Move(oldPath, path);
+
         Plan.Save(path);
         RefreshPlanFolders();
         _selectedPlanFolder = folderName;
@@ -781,7 +907,16 @@ public sealed partial class ConfigViewModel : ViewModelBase
         _loadedSensorModelFile = name;
         OnPropertyChanged(nameof(SelectedSensorModelFile));
 
+        // 下拉同步到保存后的名字（改名后原来那一项已经不存在了）
+        var entry = PlanCatalog.Find(Plan);
+        if (entry is not null)
+        {
+            _selectedPlanDisplay = entry.Display;
+            OnPropertyChanged(nameof(SelectedPlanDisplay));
+        }
+
         AppLog.Info("Config", $"已保存方案 {name} 到 {path}");
+        return true;
     }
 
     private void AddSlot()
@@ -1219,7 +1354,8 @@ public sealed partial class ConfigViewModel : ViewModelBase
         _settingIni.Save(AppPaths.SettingIni);
         _session.Context.Settings = _settingIni;
         ApplyDeviceProfilesToSession();
-        SavePlan();
+        // 方案存不下（改名撞名）就整体中止，避免用户以为都存好了。
+        if (!SavePlan()) return;
         SaveSlotLayoutToIni();
         SaveSlotsToDefaultCsv();
         AppPreferences.PruneOldLogs(_settingIni);
