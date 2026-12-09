@@ -7,7 +7,10 @@
     # 「上传下载还是回到以前的下载整体完整包，几十 M 那种，优先 gitee」。
     # 需要小包（目标机已装运行时）时再加这个开关：
     #   publish-release.ps1 -WithFramework
-    [switch]$WithFramework
+    [switch]$WithFramework,
+    # 发布后自动清理旧发行版，只保留最新这么多个可下载（tag / commit 一律不动）。
+    # 设 0 表示不清理。
+    [int]$KeepReleases = 5
 )
 
 $ErrorActionPreference = "Stop"
@@ -383,4 +386,18 @@ if ($ghRelease -and $ghRelease.html_url) {
     Write-Host "GitHub: $($ghRelease.html_url)"
 } else {
     Write-Host "GitHub: 未发布（网络不通或未提供 GH_TOKEN）"
+}
+
+# ── 发完顺手清旧版 ──
+# 只删「发行版 + 附件」，git tag / commit 全部保留（代码永远在）。
+# Gitee 附件配额 1 GB，完整包 67 MB 一版，不清理发不了几版。
+if ($KeepReleases -gt 0) {
+    Write-Host ""
+    Write-Host "[清理] 只保留最新 $KeepReleases 个版本可下载 ..."
+    try {
+        & (Join-Path $PSScriptRoot "prune-releases.ps1") -Keep $KeepReleases
+    }
+    catch {
+        Write-Warning "清理旧发行版失败（不影响本次发布）：$($_.Exception.Message)"
+    }
 }
