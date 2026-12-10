@@ -106,37 +106,50 @@
     </UserControl.Resources>
 
     <Grid Margin="12,8,12,8">
-        <!-- 整页滚动：页面内容（设备面板 + 日志）总高超过窗口时往下滚，
-             不再用「上面占 * / 下面固定高度」把日志区挤成一条。 -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <!-- 日志固定底部 160（约 7 行），始终可见；上面内容多了就滚动 -->
+            <RowDefinition Height="140"/>
+        </Grid.RowDefinitions>
+
+        <!-- 布局 v4（2026-12-10）：两列为主，避免每个板块横跨整宽被拉成一条。
+             设备连接 / 三入口 / 日志横跨整宽，读数+压力、阀门+烘箱各占半宽。 -->
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
 
-                <!-- ═══ 第一段：设备连接（串口参数 + 压力控制器） ═══ -->
-                <Grid Margin="0,0,0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="320"/>
-                        <ColumnDefinition Width="320"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+                <!-- ═══ 1. 设备连接：三段横排（整宽） ═══ -->
+                <Border Style="{StaticResource PanelCard}">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
+                            <DockPanel LastChildFill="False">
+                                <TextBlock DockPanel.Dock="Left" Text="设备连接" Style="{StaticResource PanelTitleText}"/>
+                                <Button DockPanel.Dock="Right" Content="刷新串口" Style="{StaticResource Btn}"
+                                        Height="22" Padding="8,0" Command="{Binding RefreshComPortsCommand}"/>
+                            </DockPanel>
+                        </Border>
 
-                    <!-- 采集卡串口 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="0" Margin="0,0,8,0">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="采集卡串口" Style="{StaticResource PanelTitleText}"/>
+                        <Grid Margin="10,8,10,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="1.25*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 采集卡串口 -->
+                            <StackPanel Grid.Column="0">
+                                <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                    <TextBlock DockPanel.Dock="Left" Text="采集卡串口" Style="{StaticResource SubTitle}"
+                                               Margin="0"/>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding CardSerialStatusText}"
                                                FontSize="10.5" Foreground="{DynamicResource MutedBrush}"
-                                               VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <Button DockPanel.Dock="Right" Content="刷新串口" Style="{StaticResource Btn}"
-                                            Height="22" Padding="8,0" FontSize="11" Command="{Binding RefreshComPortsCommand}"/>
+                                               VerticalAlignment="Center"/>
                                 </DockPanel>
-                            </Border>
-                            <StackPanel Margin="8,6,8,6">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="10"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -144,28 +157,25 @@
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-
-                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,5">
                                         <TextBlock Text="串口号" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding ComPorts}"
                                                   SelectedItem="{Binding CardCom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   Text="{Binding CardCom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEditable="True"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,5">
                                         <TextBlock Text="校验位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding ParityList}" SelectedItem="{Binding CardParity}"/>
                                     </StackPanel>
-
-                                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,5">
                                         <TextBlock Text="波特率" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding BaudRates}" SelectedItem="{Binding CardBaud}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,5">
                                         <TextBlock Text="停止位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding StopBits}" SelectedItem="{Binding CardStop}"/>
                                     </StackPanel>
-
                                     <StackPanel Grid.Row="2" Grid.Column="0">
                                         <TextBlock Text="数据位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding DataBits}" SelectedItem="{Binding CardData}"/>
@@ -175,25 +185,20 @@
                                             Command="{Binding OpenCardSerialCommand}"/>
                                 </Grid>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
 
-                    <!-- 烘箱串口 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="1" Margin="0,0,8,0">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="烘箱串口" Style="{StaticResource PanelTitleText}"/>
+                            <!-- 烘箱串口 -->
+                            <StackPanel Grid.Column="2">
+                                <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                    <TextBlock DockPanel.Dock="Left" Text="烘箱串口" Style="{StaticResource SubTitle}"
+                                               Margin="0"/>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding OvenSerialStatusText}"
                                                FontSize="10.5" Foreground="{DynamicResource MutedBrush}"
                                                VerticalAlignment="Center"/>
                                 </DockPanel>
-                            </Border>
-                            <StackPanel Margin="8,6,8,6">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="10"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -201,28 +206,25 @@
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-
-                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,5">
                                         <TextBlock Text="串口号" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding ComPorts}"
                                                   SelectedItem="{Binding OvenCom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   Text="{Binding OvenCom, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEditable="True"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,5">
                                         <TextBlock Text="校验位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding ParityList}" SelectedItem="{Binding OvenParity}"/>
                                     </StackPanel>
-
-                                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,5">
                                         <TextBlock Text="波特率" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding BaudRates}" SelectedItem="{Binding OvenBaud}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,5">
                                         <TextBlock Text="停止位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding StopBits}" SelectedItem="{Binding OvenStop}"/>
                                     </StackPanel>
-
                                     <StackPanel Grid.Row="2" Grid.Column="0">
                                         <TextBlock Text="数据位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding DataBits}" SelectedItem="{Binding OvenData}"/>
@@ -232,51 +234,43 @@
                                             Command="{Binding OpenOvenSerialCommand}"/>
                                 </Grid>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
 
-                    <!-- 压力控制器 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="2">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <TextBlock Text="压力控制器" Style="{StaticResource PanelTitleText}"/>
-                            </Border>
-                            <StackPanel Margin="8,6,8,8">
+                            <!-- 压力控制器 -->
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="压力控制器" Style="{StaticResource SubTitle}" Margin="0,0,0,6"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="10"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="10"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-
-                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,5">
                                         <TextBlock Text="端口" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding PressurePorts}"
                                                   SelectedItem="{Binding PressurePort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   Text="{Binding PressurePort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEditable="True"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,5">
                                         <TextBlock Text="地址" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding PressureAddrs}"
                                                   SelectedItem="{Binding PressureAddr, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   Text="{Binding PressureAddr, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEditable="True"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="0" Grid.Column="4" Margin="0,0,0,4">
+                                    <StackPanel Grid.Row="0" Grid.Column="4" Margin="0,0,0,5">
                                         <TextBlock Text="型号" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding PressureModels}"
                                                   SelectedItem="{Binding PressureModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   Text="{Binding PressureModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                   IsEditable="True"/>
                                     </StackPanel>
-
                                     <StackPanel Grid.Row="1" Grid.Column="0">
                                         <TextBlock Text="压力单位" Style="{StaticResource Lbl}"/>
                                         <ComboBox ItemsSource="{Binding PressureUnits}" SelectedItem="{Binding PressureUnit}"/>
@@ -290,53 +284,44 @@
                                         <TextBox Text="{Binding TargetPressure}"/>
                                     </StackPanel>
                                 </Grid>
-
-                                <Grid Margin="0,6,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Content="联接控制器" Style="{StaticResource BtnPrimary}"
-                                            Command="{Binding ConnectPressureCommand}"/>
-                                    <Button Grid.Column="2" Content="加压" Style="{StaticResource Btn}"
-                                            Command="{Binding SetPressureCommand}"/>
-                                    <Button Grid.Column="4" Content="泄压" Style="{StaticResource Btn}"
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button Content="联接控制器" Style="{StaticResource BtnPrimary}" Width="96"
+                                            Margin="0,0,6,0" Command="{Binding ConnectPressureCommand}"/>
+                                    <Button Content="加压" Style="{StaticResource Btn}" Width="96"
+                                            Margin="0,0,6,0" Command="{Binding SetPressureCommand}"/>
+                                    <Button Content="泄压" Style="{StaticResource Btn}" Width="96"
                                             Command="{Binding VentCommand}"/>
-                                </Grid>
+                                </WrapPanel>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
-                </Grid>
+                        </Grid>
+                    </DockPanel>
+                </Border>
 
-                <!-- ═══ 第二段：采集与读取 | 压力操作 | 阀门与烘箱 ═══ -->
-                <Grid Margin="0,0,0,4">
+                <!-- ═══ 2. 读数（左） | 压力操作（右） ═══ -->
+                <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="400"/>
-                        <ColumnDefinition Width="340"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- 采集与读取 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="0" Margin="0,0,8,0">
+                    <Border Style="{StaticResource PanelCard}" Grid.Column="0">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
                                 <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="采集与读取" Style="{StaticResource PanelTitleText}"/>
+                                    <TextBlock DockPanel.Dock="Left" Text="读数" Style="{StaticResource PanelTitleText}"/>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding UtPowerText}"
                                                FontSize="10.5" Foreground="{DynamicResource MutedBrush}"
                                                VerticalAlignment="Center"/>
                                 </DockPanel>
                             </Border>
-                            <StackPanel Margin="8,6,8,8">
-                                <Grid>
+                            <StackPanel Margin="10,8,10,10">
+                                <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="8"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="8"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
@@ -353,274 +338,177 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <Rectangle Height="1" Fill="{DynamicResource DividerBrush}" Margin="0,6"/>
-
-                                <!-- 读数区（2026-12-10 重构）：取消数值/单位输出框，只留按钮，
-                                     读数结果统一写进右下角「历史记录」日志。
-                                     四列短按钮（单位在 ToolTip 和日志里），比整行超长按钮紧凑。 -->
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-
-                                    <Button Grid.Row="0" Grid.Column="0" Content="Usig"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
-                                            ToolTip="读 USignal（mV），结果写进右下角日志"
+                                <!-- 读数结果统一写进右下角「历史记录」日志，这里只留按钮 -->
+                                <WrapPanel>
+                                    <Button Content="Usig" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="读 USignal（mV），结果写进日志"
                                             Command="{Binding ReadUsigCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="2" Content="UT"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
-                                            ToolTip="读 UT（mV），结果写进右下角日志"
+                                    <Button Content="UT" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="读 UT（mV），结果写进日志"
                                             Command="{Binding ReadUtCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="4" Content="温度"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
-                                            ToolTip="读温度变送器（mV），结果写进右下角日志"
+                                    <Button Content="温度" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="读温度变送器（mV），结果写进日志"
                                             Command="{Binding ReadTCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="6" Content="40uA"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
-                                            ToolTip="读 40uA 点，结果写进右下角日志"
+                                    <Button Content="40uA" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="读 40uA 点，结果写进日志"
                                             Command="{Binding Read40uACommand}"/>
-
-                                    <Button Grid.Row="1" Grid.Column="0" Content="电流"
-                                            Style="{StaticResource Btn}"
-                                            ToolTip="读采集电流（uA），结果写进右下角日志"
+                                    <Button Content="电流" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="读采集电流（uA），结果写进日志"
                                             Command="{Binding ReadCurrentCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="2" Content="UT 电源"
-                                            Style="{StaticResource Btn}"
+                                    <Button Content="UT 电源" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
                                             ToolTip="切换 UT 电源"
                                             Command="{Binding SwitchUtPowerCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="4" Content="复位"
-                                            Style="{StaticResource Btn}"
-                                            ToolTip="安全复位：泄压 + 停烘箱 + 关全部阀门"
-                                            Command="{Binding SafeResetCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="6" Content="刷阀门"
-                                            Style="{StaticResource Btn}"
+                                    <Button Content="刷阀门" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
                                             ToolTip="读 101-109 继电器实际状态，写进日志"
                                             Command="{Binding RefreshValveStatesCommand}"/>
-                                </Grid>
+                                    <Button Content="安全复位" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="泄压 + 停烘箱 + 关全部阀门"
+                                            Command="{Binding SafeResetCommand}"/>
+                                </WrapPanel>
                             </StackPanel>
                         </DockPanel>
                     </Border>
 
-                    <!-- 压力操作 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="1" Margin="0,0,8,0">
+                    <Border Style="{StaticResource PanelCard}" Grid.Column="2">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
                                 <TextBlock Text="压力操作" Style="{StaticResource PanelTitleText}"/>
                             </Border>
-                            <StackPanel Margin="8,6,8,8">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-
-                                    <Button Grid.Row="0" Grid.Column="0" Content="读压力" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,5" Command="{Binding ReadPressureCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="2" Content="读量程" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,5" Command="{Binding ReadRangeCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="4" Content="调零" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,5" Command="{Binding ZeroCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="6" Content="读状态" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,5" Command="{Binding ReadStatusCommand}"/>
-
-                                    <Button Grid.Row="1" Grid.Column="0" Content="读型号" Style="{StaticResource Btn}"
+                            <StackPanel Margin="10,8,10,10">
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="读压力" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            Command="{Binding ReadPressureCommand}"/>
+                                    <Button Content="读量程" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            Command="{Binding ReadRangeCommand}"/>
+                                    <Button Content="调零" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            Command="{Binding ZeroCommand}"/>
+                                    <Button Content="读状态" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            Command="{Binding ReadStatusCommand}"/>
+                                    <Button Content="读型号" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
                                             Command="{Binding ReadModelCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="2" Content="切换模式" Style="{StaticResource Btn}"
-                                            Command="{Binding SwitchModeCommand}"
-                                            ToolTip="切换压力控制器测量模式"/>
-                                    <Button Grid.Row="1" Grid.Column="4" Content="自检" Style="{StaticResource Btn}"
+                                    <Button Content="切换模式" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
+                                            ToolTip="切换压力控制器测量模式"
+                                            Command="{Binding SwitchModeCommand}"/>
+                                    <Button Content="自检" Style="{StaticResource Btn}" Width="96" Margin="0,0,6,6"
                                             Command="{Binding SelfTestCommand}"/>
-                                </Grid>
+                                </WrapPanel>
 
-                                <!-- 读数结果一律进「历史记录」日志，这里不再放输出框 -->
-                                <Rectangle Height="1" Fill="{DynamicResource DividerBrush}" Margin="0,6"/>
-
-                                <TextBlock Text="手动 SCPI" Style="{StaticResource SubTitle}"/>
-                                <TextBox Text="{Binding ManualScpi, UpdateSourceTrigger=PropertyChanged}"
-                                         FontFamily="Consolas"
-                                         ToolTip="直接下发的 SCPI 指令，回车或点「发送指令」"/>
-                                <Grid Margin="0,6,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Content="发送指令" Style="{StaticResource Btn}"
-                                            Command="{Binding SendScpiCommand}"/>
-                                    <Button Grid.Column="2" Content="读取返回" Style="{StaticResource Btn}"
-                                            Command="{Binding ReadScpiReplyCommand}"/>
-                                </Grid>
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-
-                    <!-- 阀门与烘箱 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="2">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="阀门与烘箱" Style="{StaticResource PanelTitleText}"/>
-                                    <Button DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource Btn}"
-                                            Height="22" Padding="8,0" FontSize="11" Command="{Binding RefreshValveStatesCommand}"/>
-                                </DockPanel>
-                            </Border>
-                            <StackPanel Margin="10,10,10,10">
-                                <ItemsControl ItemsSource="{Binding Valves}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <UniformGrid Columns="3"/>
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel HorizontalAlignment="Center" Margin="0,0,0,6">
-                                                <TextBlock Text="{Binding Label}" HorizontalAlignment="Center"
-                                                           FontSize="11" Foreground="{DynamicResource MutedBrush}"
-                                                           Margin="0,0,0,4"/>
-                                                <ToggleButton IsChecked="{Binding IsOn}"
-                                                              Style="{StaticResource ValveToggle}"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <Rectangle Height="1" Fill="{DynamicResource DividerBrush}" Margin="0,2,0,10"/>
-
-                                <TextBlock Text="烘箱温度" Style="{StaticResource SubTitle}"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="5"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="温度 °C" Style="{StaticResource Lbl}"/>
-                                        <TextBox Text="{Binding TargetTemp, UpdateSourceTrigger=PropertyChanged}"/>
-                                    </StackPanel>
-                                    <Button Grid.Column="2" Content="设定" Style="{StaticResource BtnPrimary}"
-                                            VerticalAlignment="Bottom" Command="{Binding SetTempCommand}"
-                                            ToolTip="按左边温度设定并启动烘箱"/>
-                                    <Button Grid.Column="4" Content="停止" Style="{StaticResource Btn}"
-                                            VerticalAlignment="Bottom" Command="{Binding StopOvenCommand}"
-                                            ToolTip="停止烘箱"/>
-                                    <!-- 烘箱读数进日志，只留按钮 -->
-                                    <Button Grid.Column="6" Content="读温" Style="{StaticResource Btn}"
-                                            VerticalAlignment="Bottom" Command="{Binding ReadOvenCommand}"
-                                            ToolTip="读烘箱当前温度，结果写进右下角日志"/>
-                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Text="手动 SCPI" Style="{StaticResource Lbl}"/>
+                                    <TextBox Text="{Binding ManualScpi, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="Consolas" Height="26"
+                                             ToolTip="直接下发的 SCPI 指令"/>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="发送指令" Style="{StaticResource Btn}" Width="96"
+                                                Margin="0,0,6,0" Command="{Binding SendScpiCommand}"/>
+                                        <Button Content="读取返回" Style="{StaticResource Btn}" Width="96"
+                                                Command="{Binding ReadScpiReplyCommand}"/>
+                                    </WrapPanel>
+                                </StackPanel>
                             </StackPanel>
                         </DockPanel>
                     </Border>
                 </Grid>
 
-                <!-- ═══ 第三段：批量采集 | 1KHz 频率测试 | 973 通道直测 ═══ -->
-                <Grid>
+                <!-- ═══ 3. 阀门（左） | 烘箱（右） ═══ -->
+                <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="8"/>
-                        <ColumnDefinition Width="330"/>
-                        <ColumnDefinition Width="8"/>
-                        <ColumnDefinition Width="330"/>
+                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="0" Margin="0,0,8,0">
+                    <Border Style="{StaticResource PanelCard}" Grid.Column="0">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
                                 <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="批量采集" Style="{StaticResource PanelTitleText}"/>
-                                    <Button DockPanel.Dock="Right" Content="在新窗口打开 ⤢" Style="{StaticResource GhostButton}"
-                                            Padding="8,1" Command="{Binding OpenBatchPanelCommand}"
-                                            ToolTip="独立窗口显示完整表格（当前主界面表格只显示两行）"/>
+                                    <TextBlock DockPanel.Dock="Left" Text="阀门" Style="{StaticResource PanelTitleText}"/>
+                                    <Button DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource Btn}"
+                                            Height="22" Padding="8,0" Command="{Binding RefreshValveStatesCommand}"/>
                                 </DockPanel>
                             </Border>
-                            <!-- 主界面保留简要入口：实际采集与完整表格在独立窗口。
-                                 用 BatchSamplePanel 的精简只读提示，避免两处重复一套输入控件。 -->
-                            <StackPanel Margin="12,10" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding BatchSampleHint}" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource MutedBrush}" FontSize="{StaticResource FontSizeNormal}"/>
-                                <TextBlock Text="点右上「在新窗口打开」开始批量采集，表格可拉大到全屏。"
-                                           Foreground="{DynamicResource AccentBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                           Margin="0,8,0,0" TextWrapping="Wrap"/>
-                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding Valves}" Margin="10,8,10,4">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="5"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel HorizontalAlignment="Center" Margin="0,0,0,8">
+                                            <TextBlock Text="{Binding Label}" HorizontalAlignment="Center"
+                                                       FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                                       Margin="0,0,0,3"/>
+                                            <ToggleButton IsChecked="{Binding IsOn}"
+                                                          Style="{StaticResource ValveToggle}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </DockPanel>
                     </Border>
-
 
                     <Border Style="{StaticResource PanelCard}" Grid.Column="2">
                         <DockPanel>
                             <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="1KHz 频率测试" Style="{StaticResource PanelTitleText}"/>
-                                    <Button DockPanel.Dock="Right" Content="在新窗口打开 ⤢" Style="{StaticResource GhostButton}"
-                                            Padding="8,1" Command="{Binding OpenFrequencyPanelCommand}"
-                                            ToolTip="独立窗口显示完整采样表格"/>
-                                </DockPanel>
+                                <TextBlock Text="烘箱" Style="{StaticResource PanelTitleText}"/>
                             </Border>
-                            <StackPanel Margin="12,10" VerticalAlignment="Center">
-                                <TextBlock Text="频率采样数据在新窗口显示，表格可拉大到全屏。"
-                                           Foreground="{DynamicResource AccentBrush}" FontSize="{StaticResource FontSizeNormal}"
-                                           TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding FrequencyStatus}" Foreground="{DynamicResource MutedBrush}"
-                                           FontSize="{StaticResource FontSizeCaption}" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-
-                    <!-- 973 通道直测：单独验电压/电阻/电源，不跑测试流程 -->
-                    <Border Style="{StaticResource PanelCard}" Grid.Column="4">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Style="{StaticResource PanelTitleBar}">
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="973 通道直测" Style="{StaticResource PanelTitleText}"/>
-                                    <Button DockPanel.Dock="Right" Content="打开 ⤢" Style="{StaticResource GhostButton}"
-                                            Padding="8,1" Command="{Binding OpenDmmPanelCommand}"
-                                            ToolTip="独立窗口：电压 VOUT1-18 / 电阻 R1-18 / 电源通断"/>
-                                </DockPanel>
-                            </Border>
-                            <StackPanel Margin="12,10" VerticalAlignment="Center">
-                                <TextBlock Text="单独测 973 的电压 / 电阻 / 电源通断，验硬件不用跑整轮测试。"
-                                           Foreground="{DynamicResource AccentBrush}" FontSize="{StaticResource FontSizeNormal}"
-                                           TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding DmmPanelStatus}" Foreground="{DynamicResource MutedBrush}"
-                                           FontSize="{StaticResource FontSizeCaption}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            <StackPanel Margin="10,10,10,10">
+                                <StackPanel>
+                                    <TextBlock Text="设定温度 (°C)" Style="{StaticResource Lbl}"/>
+                                    <TextBox Text="{Binding TargetTemp, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="设定温度" Style="{StaticResource BtnPrimary}" Width="96"
+                                            Margin="0,0,6,0" Command="{Binding SetTempCommand}"
+                                            ToolTip="按上面温度设定并启动烘箱"/>
+                                    <Button Content="停止" Style="{StaticResource Btn}" Width="96"
+                                            Margin="0,0,6,0" Command="{Binding StopOvenCommand}"/>
+                                    <Button Content="读取温度" Style="{StaticResource Btn}" Width="96"
+                                            Command="{Binding ReadOvenCommand}"
+                                            ToolTip="读烘箱当前温度，结果写进日志"/>
+                                </WrapPanel>
                             </StackPanel>
                         </DockPanel>
                     </Border>
                 </Grid>
 
-            <!-- ═══ 底部：数据 I/O 与历史记录 ═══
-                 2026-12-10：原来底部固定 112px（减掉标题栏只剩 4 行），现场看不到日志。
-                 现在改成整页滚动、日志区给 190（约 8 行）—— 内容再多也只是往下滚，
-                 不会像之前那样把上面的卡片压成一条。 -->
-            <Grid Height="190" Margin="0,8,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+                <!-- ═══ 4. 快捷入口：一行三个按钮（次要功能，不占大版面） ═══ -->
+                <Border Style="{StaticResource PanelCard}" Margin="0,8,0,0">
+                    <WrapPanel Margin="10,8,10,8" VerticalAlignment="Center">
+                        <TextBlock Text="快捷入口" Style="{StaticResource SubTitle}"
+                                   VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button Content="批量采集" Style="{StaticResource Btn}" Width="110"
+                                Margin="0,0,10,0" Command="{Binding OpenBatchPanelCommand}"
+                                ToolTip="独立窗口显示完整表格，可拉大到全屏"/>
+                        <TextBlock Text="{Binding BatchSampleHint}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   Margin="0,0,20,0"/>
+                        <Button Content="1KHz 频率测试" Style="{StaticResource Btn}" Width="132"
+                                Margin="0,0,10,0" Command="{Binding OpenFrequencyPanelCommand}"
+                                ToolTip="独立窗口显示频率采样表格"/>
+                        <TextBlock Text="{Binding FrequencyStatus}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   Margin="0,0,20,0"/>
+                        <Button Content="973 通道直测" Style="{StaticResource Btn}" Width="120"
+                                Margin="0,0,10,0" Command="{Binding OpenDmmPanelCommand}"
+                                ToolTip="电压 / 电阻 / 电源通断，验硬件不用跑整轮测试"/>
+                        <TextBlock Text="{Binding DmmPanelStatus}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </WrapPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ═══ 5. 日志：数据 I/O + 历史记录（固定底部） ═══ -->
+        <Grid Grid.Row="1" Height="140" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
             <Border Style="{StaticResource PanelCard}" Grid.Column="0">
                 <DockPanel>
@@ -675,7 +563,5 @@
                 </DockPanel>
             </Border>
         </Grid>
-            </StackPanel>
-        </ScrollViewer>
     </Grid>
 </UserControl>
