@@ -355,52 +355,57 @@
 
                                 <Rectangle Height="1" Fill="{DynamicResource DividerBrush}" Margin="0,6"/>
 
-                                <!-- 读数区（2026-12-10 重构）：取消数值/单位两列输出框，只留按钮，
+                                <!-- 读数区（2026-12-10 重构）：取消数值/单位输出框，只留按钮，
                                      读数结果统一写进右下角「历史记录」日志。
-                                     三列等宽短按钮，比原来「整行超长按钮」整齐得多。 -->
+                                     四列短按钮（单位在 ToolTip 和日志里），比整行超长按钮紧凑。 -->
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="5"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
-                                    <Button Grid.Row="0" Grid.Column="0" Content="Usig (mV)"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,6"
-                                            ToolTip="读 USignal，结果写进右下角日志"
+                                    <Button Grid.Row="0" Grid.Column="0" Content="Usig"
+                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
+                                            ToolTip="读 USignal（mV），结果写进右下角日志"
                                             Command="{Binding ReadUsigCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="2" Content="UT (mV)"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,6"
-                                            ToolTip="读 UT，结果写进右下角日志"
+                                    <Button Grid.Row="0" Grid.Column="2" Content="UT"
+                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
+                                            ToolTip="读 UT（mV），结果写进右下角日志"
                                             Command="{Binding ReadUtCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="4" Content="温度 (mV)"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,6"
-                                            ToolTip="读温度变送器，结果写进右下角日志"
+                                    <Button Grid.Row="0" Grid.Column="4" Content="温度"
+                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
+                                            ToolTip="读温度变送器（mV），结果写进右下角日志"
                                             Command="{Binding ReadTCommand}"/>
-
-                                    <Button Grid.Row="1" Grid.Column="0" Content="40uA"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,6"
+                                    <Button Grid.Row="0" Grid.Column="6" Content="40uA"
+                                            Style="{StaticResource Btn}" Margin="0,0,0,5"
                                             ToolTip="读 40uA 点，结果写进右下角日志"
                                             Command="{Binding Read40uACommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="2" Content="电流 (uA)"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,6"
-                                            ToolTip="读采集电流，结果写进右下角日志"
-                                            Command="{Binding ReadCurrentCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="4" Content="切换 UT 电源"
-                                            Style="{StaticResource Btn}" Margin="0,0,0,6"
-                                            Command="{Binding SwitchUtPowerCommand}"/>
 
-                                    <Button Grid.Row="2" Grid.Column="0" Content="安全复位"
+                                    <Button Grid.Row="1" Grid.Column="0" Content="电流"
                                             Style="{StaticResource Btn}"
-                                            ToolTip="泄压 + 停烘箱 + 关全部阀门"
+                                            ToolTip="读采集电流（uA），结果写进右下角日志"
+                                            Command="{Binding ReadCurrentCommand}"/>
+                                    <Button Grid.Row="1" Grid.Column="2" Content="UT 电源"
+                                            Style="{StaticResource Btn}"
+                                            ToolTip="切换 UT 电源"
+                                            Command="{Binding SwitchUtPowerCommand}"/>
+                                    <Button Grid.Row="1" Grid.Column="4" Content="复位"
+                                            Style="{StaticResource Btn}"
+                                            ToolTip="安全复位：泄压 + 停烘箱 + 关全部阀门"
                                             Command="{Binding SafeResetCommand}"/>
+                                    <Button Grid.Row="1" Grid.Column="6" Content="刷阀门"
+                                            Style="{StaticResource Btn}"
+                                            ToolTip="读 101-109 继电器实际状态，写进日志"
+                                            Command="{Binding RefreshValveStatesCommand}"/>
                                 </Grid>
                             </StackPanel>
                         </DockPanel>
@@ -416,34 +421,34 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="5"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
-                                    <Button Grid.Row="0" Grid.Column="0" Content="读取压力" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,6" Command="{Binding ReadPressureCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="2" Content="读取量程" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,6" Command="{Binding ReadRangeCommand}"/>
+                                    <Button Grid.Row="0" Grid.Column="0" Content="读压力" Style="{StaticResource Btn}"
+                                            Margin="0,0,0,5" Command="{Binding ReadPressureCommand}"/>
+                                    <Button Grid.Row="0" Grid.Column="2" Content="读量程" Style="{StaticResource Btn}"
+                                            Margin="0,0,0,5" Command="{Binding ReadRangeCommand}"/>
                                     <Button Grid.Row="0" Grid.Column="4" Content="调零" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,6" Command="{Binding ZeroCommand}"/>
+                                            Margin="0,0,0,5" Command="{Binding ZeroCommand}"/>
+                                    <Button Grid.Row="0" Grid.Column="6" Content="读状态" Style="{StaticResource Btn}"
+                                            Margin="0,0,0,5" Command="{Binding ReadStatusCommand}"/>
 
-                                    <Button Grid.Row="1" Grid.Column="0" Content="读取状态" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,6" Command="{Binding ReadStatusCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="2" Content="读取型号" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,6" Command="{Binding ReadModelCommand}"/>
-                                    <Button Grid.Row="1" Grid.Column="4" Content="切换模式" Style="{StaticResource Btn}"
-                                            Margin="0,0,0,6" Command="{Binding SwitchModeCommand}"
+                                    <Button Grid.Row="1" Grid.Column="0" Content="读型号" Style="{StaticResource Btn}"
+                                            Command="{Binding ReadModelCommand}"/>
+                                    <Button Grid.Row="1" Grid.Column="2" Content="切换模式" Style="{StaticResource Btn}"
+                                            Command="{Binding SwitchModeCommand}"
                                             ToolTip="切换压力控制器测量模式"/>
-
-                                    <Button Grid.Row="2" Grid.Column="0" Content="自检"
-                                            Style="{StaticResource Btn}" Command="{Binding SelfTestCommand}"/>
+                                    <Button Grid.Row="1" Grid.Column="4" Content="自检" Style="{StaticResource Btn}"
+                                            Command="{Binding SelfTestCommand}"/>
                                 </Grid>
 
                                 <!-- 读数结果一律进「历史记录」日志，这里不再放输出框 -->
@@ -504,26 +509,26 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="5"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="5"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="5"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Grid.Column="0">
-                                        <TextBlock Text="设定温度 (°C)" Style="{StaticResource Lbl}"/>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="温度 °C" Style="{StaticResource Lbl}"/>
                                         <TextBox Text="{Binding TargetTemp, UpdateSourceTrigger=PropertyChanged}"/>
                                     </StackPanel>
-                                    <Button Grid.Row="0" Grid.Column="2" Content="设定温度" Style="{StaticResource BtnPrimary}"
-                                            VerticalAlignment="Bottom" Command="{Binding SetTempCommand}"/>
-                                    <Button Grid.Row="0" Grid.Column="4" Content="停止烘箱" Style="{StaticResource Btn}"
-                                            VerticalAlignment="Bottom" Command="{Binding StopOvenCommand}"/>
-                                    <!-- 烘箱读数进日志，只留按钮；和上面三个控件同宽，不再整行拉长 -->
-                                    <Button Grid.Row="1" Grid.Column="0" Content="读取温度" Style="{StaticResource Btn}"
-                                            Margin="0,6,0,0" Command="{Binding ReadOvenCommand}"
+                                    <Button Grid.Column="2" Content="设定" Style="{StaticResource BtnPrimary}"
+                                            VerticalAlignment="Bottom" Command="{Binding SetTempCommand}"
+                                            ToolTip="按左边温度设定并启动烘箱"/>
+                                    <Button Grid.Column="4" Content="停止" Style="{StaticResource Btn}"
+                                            VerticalAlignment="Bottom" Command="{Binding StopOvenCommand}"
+                                            ToolTip="停止烘箱"/>
+                                    <!-- 烘箱读数进日志，只留按钮 -->
+                                    <Button Grid.Column="6" Content="读温" Style="{StaticResource Btn}"
+                                            VerticalAlignment="Bottom" Command="{Binding ReadOvenCommand}"
                                             ToolTip="读烘箱当前温度，结果写进右下角日志"/>
                                 </Grid>
                             </StackPanel>
