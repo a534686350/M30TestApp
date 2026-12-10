@@ -1134,7 +1134,8 @@ public sealed class ManualViewModel : ViewModelBase, IDisposable
         };
 
         assign(value);
-        Hist($"{name}值：{value}");
+        // 读数只走日志（2026-12-10 取消界面上的数值输出框），单位必须带上，否则现场看不出量级
+        Hist($"{name} = {value:G6} {unit}");
     }
 
     private static ushort ModbusCrc(byte[] data)

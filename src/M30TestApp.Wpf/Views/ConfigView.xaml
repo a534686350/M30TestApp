@@ -216,7 +216,8 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel Margin="12,10,12,12">
 
-                                    <!-- 四个操作排成 2×2，比 WrapPanel 里长短不一的按钮齐整 -->
+                                    <!-- 2026-12-10：方案与型号合并 —— 只留「新建方案」（一个方案一个文件），
+                                         不再有「新建型号」。 -->
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -229,15 +230,14 @@
                                         </Grid.RowDefinitions>
                                         <Button Grid.Row="0" Grid.Column="0" Content="新建方案" Style="{StaticResource ConfigBtn}"
                                                 Command="{Binding NewPlanFolderCommand}"
-                                                ToolTip="弹框输入方案名，建同名文件夹并生成一个默认型号「默认」"/>
-                                        <Button Grid.Row="0" Grid.Column="2" Content="新建型号" Style="{StaticResource ConfigBtn}"
-                                                Command="{Binding NewSensorModelCommand}"
-                                                ToolTip="在当前方案文件夹里再加一个传感器型号（默认 3 压力点 + 1 温度点）"/>
-                                        <Button Grid.Row="1" Grid.Column="0" Content="删除当前方案" Style="{StaticResource ConfigBtn}"
-                                                Margin="0,6,0,0" Command="{Binding DeletePlanCommand}"
-                                                ToolTip="删除下拉里选中的这个方案文件；文件夹删空时会问要不要连空文件夹一起删"/>
-                                        <Button Grid.Row="1" Grid.Column="2" Content="完整流程" Style="{StaticResource ConfigBtn}"
-                                                Margin="0,6,0,0" Command="{Binding UsePerformanceFlowCommand}"/>
+                                                ToolTip="弹框输入方案名，直接在配置目录生成一个方案文件（默认 3 压力点 + 1 温度点）"/>
+                                        <Button Grid.Row="0" Grid.Column="2" Content="完整流程" Style="{StaticResource ConfigBtn}"
+                                                Command="{Binding UsePerformanceFlowCommand}"
+                                                ToolTip="把当前方案的任务脚本切成完整性能测试流程 Run:PerformanceTest"/>
+                                        <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Content="删除当前方案"
+                                                Style="{StaticResource ConfigBtn}" Margin="0,6,0,0"
+                                                Command="{Binding DeletePlanCommand}"
+                                                ToolTip="删除下拉里选中的这个方案文件"/>
                                     </Grid>
 
                                     <!-- 方案与传感器型号已合并：一个下拉选方案，下面的名称框用于改名（保存时重命名 ini） -->

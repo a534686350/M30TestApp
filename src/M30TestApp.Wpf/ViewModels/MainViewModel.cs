@@ -332,11 +332,14 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         // 两者共用同一份工位数据（Slots 页只是 Config 的包装）。
         ShowSlotsCommand = new RelayCommand(_ =>
         {
+            // 采集方式可能刚在「系统设置」里改过，973 提示要按当前模式重新算
+            Config.RefreshDmmUnitHint();
             CurrentView = Slots;
             SelectedNavKey = "Slots";
         }, _ => !IsTaskRunning);
         ShowConfigSlotsCommand = new RelayCommand(_ =>
         {
+            Config.RefreshDmmUnitHint();
             Config.SelectedSection = "工位";
             CurrentView = Config;
             SelectedNavKey = "Settings";

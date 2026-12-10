@@ -276,7 +276,6 @@ public sealed partial class ConfigViewModel : ViewModelBase
     public RelayCommand ImportSlotsCommand { get; }
     public RelayCommand ExportSlotsCommand { get; }
     public RelayCommand NewPlanFolderCommand { get; }
-    public RelayCommand NewSensorModelCommand { get; }
     public RelayCommand BulkEditPressurePointsCommand { get; }
     public RelayCommand BulkEditTempPointsCommand { get; }
     public RelayCommand DeletePressurePointCommand { get; }
@@ -361,7 +360,6 @@ public sealed partial class ConfigViewModel : ViewModelBase
         ExportSlotsCommand = new RelayCommand(_ => ExportSlots());
         RegenerateSlotsCommand = new RelayCommand(_ => ConfirmAndRegenerateSlots());
         NewPlanFolderCommand = new RelayCommand(_ => NewPlanFolder());
-        NewSensorModelCommand = new RelayCommand(_ => NewSensorModel());
         BulkEditPressurePointsCommand = new RelayCommand(_ => BulkEditPressurePoints());
         BulkEditTempPointsCommand = new RelayCommand(_ => BulkEditTempPoints());
         DeletePressurePointCommand = new RelayCommand(p =>
@@ -462,46 +460,42 @@ public sealed partial class ConfigViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 新建方案 = 建一个方案文件夹 + 在里面落一个默认型号 ini。
-    /// 2026-12-09 修：以前这里只 Directory.CreateDirectory，不生成 ini ——
-    /// 而左侧「方案」下拉是扫磁盘 ini 的（PlanCatalog.List），新建完下拉里什么都没有，
-    /// 现场以为没建成，还会留下一个永远用不上的空文件夹。
-    /// 名字也不再用时间戳，改成弹框让现场自己起。
+    /// 新建方案 = 在配置目录下直接建一个方案文件（一个方案 = 一个 ini，不再有「文件夹/型号」两层）。
+    /// 2026-12-10 老板定：方案和型号不区分，新建只有「新建方案」。
     /// </summary>
     private void NewPlanFolder()
     {
         var input = TextInputDialog.Prompt("新建方案", "方案名称",
             $"方案_{DateTime.Now:MMdd_HHmm}",
-            "会在配置目录下建同名文件夹，并生成一个默认型号「默认」。");
+            "一个方案就是一个文件，直接建在配置目录下；建完在「方案」下拉里就能选。");
         if (string.IsNullOrWhiteSpace(input)) return;
 
-        var folderName = CleanPathName(input);
-        var folderPath = Path.Combine(AppPaths.TestConfigDir, folderName);
-        if (Directory.Exists(folderPath))
+        var planName = CleanPathName(input);
+        // 任何位置（根目录或老文件夹）已有同名都拦下来，避免下拉里出现两个一样的名字
+        if (PlanCatalog.List().Any(e => string.Equals(e.Name, planName, StringComparison.OrdinalIgnoreCase)))
         {
-            AppDialog.Show($"方案「{folderName}」已存在，换个名字。", "新建方案",
+            AppDialog.Show($"方案「{planName}」已存在，换个名字。", "新建方案",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         try
         {
-            Directory.CreateDirectory(folderPath);
-            var plan = CreateDefaultPlan("默认", folderName);
-            var path = Path.Combine(folderPath, plan.Name + ".ini");
+            Directory.CreateDirectory(AppPaths.TestConfigDir);
+            var plan = CreateDefaultPlan(planName, "");
+            var path = Path.Combine(AppPaths.TestConfigDir, planName + ".ini");
             plan.Save(path);
 
             SetPlan(plan);
-            _selectedPlanFolder = folderName;
-            _loadedPlanFolder = folderName;
-            _selectedSensorModelFile = plan.Name;
-            _loadedSensorModelFile = plan.Name;
+            _selectedPlanFolder = "";
+            _loadedPlanFolder = "";
+            _selectedSensorModelFile = planName;
+            _loadedSensorModelFile = planName;
             OnPropertyChanged(nameof(SelectedPlanFolder));
             OnPropertyChanged(nameof(SelectedSensorModelFile));
             RefreshPlanFolders();
             RefreshSensorModelFiles();
 
-            // 下拉同步到新建的这一项，否则界面还显示上一个方案，保存时容易存错地方。
             var entry = PlanCatalog.Find(plan);
             if (entry is not null)
             {
@@ -509,67 +503,11 @@ public sealed partial class ConfigViewModel : ViewModelBase
                 OnPropertyChanged(nameof(SelectedPlanDisplay));
             }
 
-            AppLog.Info("Config", $"已创建方案 {folderName}，写入 {path}");
+            AppLog.Info("Config", $"已创建方案 {planName}，写入 {path}");
         }
         catch (Exception ex)
         {
             AppDialog.Show($"新建方案失败：{ex.Message}", "新建方案",
-                MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-    }
-
-    /// <summary>
-    /// 在「当前方案文件夹」里新建一个传感器型号。
-    /// 2026-12-09 修：名字改成弹框输入；补上 _loadedSensorModelFile，
-    /// 否则保存时改名迁移会拿旧文件名当来源，把上一个型号挪走。
-    /// </summary>
-    private void NewSensorModel()
-    {
-        // 选的是根目录方案（folder 为空）时，新型号也建在根目录，不再拦「请先选择方案文件夹」。
-        var folderName = _selectedPlanFolder;
-        var input = TextInputDialog.Prompt("新建传感器型号", "型号名称",
-            $"型号_{DateTime.Now:MMdd_HHmm}",
-            string.IsNullOrWhiteSpace(folderName) ? "建在配置目录根下。" : $"建在方案「{folderName}」下。");
-        if (string.IsNullOrWhiteSpace(input)) return;
-
-        var modelName = CleanPathName(input);
-        var folderPath = string.IsNullOrWhiteSpace(folderName)
-            ? AppPaths.TestConfigDir
-            : Path.Combine(AppPaths.TestConfigDir, folderName);
-        var filePath = Path.Combine(folderPath, modelName + ".ini");
-        if (File.Exists(filePath))
-        {
-            AppDialog.Show($"型号「{modelName}」已存在，换个名字。", "新建传感器型号",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        try
-        {
-            Directory.CreateDirectory(folderPath);
-            var plan = CreateDefaultPlan(modelName, folderName);
-            plan.Save(filePath);
-
-            SetPlan(plan);
-            _selectedSensorModelFile = modelName;
-            _loadedSensorModelFile = modelName;
-            _loadedPlanFolder = folderName;
-            OnPropertyChanged(nameof(SelectedSensorModelFile));
-            RefreshPlanFolders();
-            RefreshSensorModelFiles();
-
-            var entry = PlanCatalog.Find(plan);
-            if (entry is not null)
-            {
-                _selectedPlanDisplay = entry.Display;
-                OnPropertyChanged(nameof(SelectedPlanDisplay));
-            }
-
-            AppLog.Info("Config", $"已创建型号 {modelName} 在 {folderPath}");
-        }
-        catch (Exception ex)
-        {
-            AppDialog.Show($"新建型号失败：{ex.Message}", "新建传感器型号",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }

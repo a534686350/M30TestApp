@@ -42,11 +42,17 @@ public sealed partial class ConfigViewModel : ViewModelBase
     /// <summary>配置台数不足（工位数超出已启用 973 的覆盖范围）。</summary>
     public bool DmmUnitShortage => RequiredDmmUnits > ConfiguredDmmUnits;
 
-    /// <summary>工位页顶部的 973 台数说明。</summary>
+    /// <summary>
+    /// 工位页顶部的 973 台数说明。
+    /// 只在「万用表采集（DAQ973A）」下显示 —— 电路板采集 / 长期稳定性用不到 973，
+    /// 显示「需要 3 台 973」会误导现场去配一堆用不上的仪器。
+    /// </summary>
     public string DmmUnitHint
     {
         get
         {
+            if (!IsDmmAutoTestMode) return "";
+
             var per = Math.Max(1, DmmAutoSlotMap.SlotsPerUnit);
             if (Slots.Count == 0) return $"每台 DAQ973A 管 {per} 个工位";
 
@@ -59,6 +65,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
                 : text;
         }
     }
+
+    /// <summary>切到工位页时调一次：采集方式可能在系统设置里刚改过，提示要跟着变。</summary>
+    public void RefreshDmmUnitHint() => NotifyDmmUnitInfo();
 
     /// <summary>当前工位表实际用到的 973 台号文本，如「973-2」。只测 19-25 时只有一台。</summary>
     private string UsedUnitNames()
@@ -123,11 +132,13 @@ public sealed partial class ConfigViewModel : ViewModelBase
         }
     }
 
-    /// <summary>工位范围 → 973 台号/通道的实时预览，例：「工位 19-25 → 973-2 电压 101-107 / 电源 301-307」。</summary>
+    /// <summary>工位范围 → 973 台号/通道的实时预览，例：「工位 19-25 → 973-2 电压 101-107 / 电源 301-307」。
+    /// 同样只在万用表采集下有意义（电路板走 DAC 通道，不认 973）。</summary>
     public string SlotRangeHint
     {
         get
         {
+            if (!IsDmmAutoTestMode) return "";
             var nos = ParseTestSlotRange();
             return nos.Count == 0 ? "" : SlotLayoutHelper.DmmRangeHint(nos);
         }
