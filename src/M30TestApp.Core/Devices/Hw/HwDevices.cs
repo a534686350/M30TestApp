@@ -175,8 +175,8 @@ public sealed class HwOven : DeviceBase, IOven
         {
             try { _port?.DiscardInBuffer(); } catch { }
             try { _port?.DiscardOutBuffer(); } catch { }
-            try { _port?.Close(); } catch { }
-            _port?.Dispose();
+            // 端口可能是和采集卡/电路板共用的实例：只归还引用，最后一个人关
+            SharedSerialPort.Release(_port);
             _port = null;
         }
         return Task.CompletedTask;
@@ -212,25 +212,12 @@ public sealed class HwOven : DeviceBase, IOven
         lock (_portGate)
         {
             if (_port is { IsOpen: true }) return;
-            _port?.Dispose();
-            _port = new SerialPort(_profile.Address, _profile.Baud, SerialHelpers.ParseParity(_profile.Parity), _profile.DataBits, SerialHelpers.ParseStopBits(_profile.StopBits))
-            {
-                ReadTimeout = 2000,
-                WriteTimeout = 2000,
-                DtrEnable = true,
-                RtsEnable = true
-            };
+            SharedSerialPort.Release(_port);
+            _port = null;
             DeviceBus.Tx(Model, $"OPEN {_profile.Address} {_profile.Baud} {_profile.Parity} {_profile.DataBits}{_profile.StopBits}");
-            try
-            {
-                _port.Open();
-            }
-            catch
-            {
-                _port.Dispose();
-                _port = null;
-                throw;
-            }
+            // 同口共享：和采集卡/电路板接在同一个 COM 口时不会互相抢端口
+            _port = SharedSerialPort.Acquire(_profile, 2000);
+            SharedSerialPort.WarnIfMismatch(_profile, _port);
             DeviceBus.Rx(Model, "OK");
         }
     }
@@ -264,7 +251,8 @@ public sealed class HwDac : DeviceBase, IDac
 
     protected override Task OnCloseAsync(CancellationToken ct)
     {
-        _port?.Close();
+        SharedSerialPort.Release(_port);
+        _port = null;
         return Task.CompletedTask;
     }
 
@@ -327,16 +315,11 @@ public sealed class HwDac : DeviceBase, IDac
     private void EnsureOpen()
     {
         if (_port is { IsOpen: true }) return;
-        _port?.Dispose();
-        _port = new SerialPort(_profile.Address, _profile.Baud, SerialHelpers.ParseParity(_profile.Parity), _profile.DataBits, SerialHelpers.ParseStopBits(_profile.StopBits))
-        {
-            ReadTimeout = 2000,
-            WriteTimeout = 2000,
-            DtrEnable = true,
-            RtsEnable = true
-        };
+        SharedSerialPort.Release(_port);
+        _port = null;
         DeviceBus.Tx(Model, $"OPEN {_profile.Address} {_profile.Baud} {_profile.Parity} {_profile.DataBits}{_profile.StopBits}");
-        _port.Open();
+        _port = SharedSerialPort.Acquire(_profile, 2000);
+        SharedSerialPort.WarnIfMismatch(_profile, _port);
         DeviceBus.Rx(Model, "OK");
     }
 
@@ -689,7 +672,8 @@ public sealed class HwBoard : DeviceBase, IBoard
 
     protected override Task OnCloseAsync(CancellationToken ct)
     {
-        _port?.Close();
+        SharedSerialPort.Release(_port);
+        _port = null;
         return Task.CompletedTask;
     }
 
@@ -699,16 +683,12 @@ public sealed class HwBoard : DeviceBase, IBoard
     private void EnsureOpen()
     {
         if (_port is { IsOpen: true }) return;
-        _port?.Dispose();
-        _port = new SerialPort(_profile.Address, _profile.Baud, SerialHelpers.ParseParity(_profile.Parity), _profile.DataBits, SerialHelpers.ParseStopBits(_profile.StopBits))
-        {
-            ReadTimeout = 1000,
-            WriteTimeout = 1000,
-            DtrEnable = true,
-            RtsEnable = true
-        };
+        SharedSerialPort.Release(_port);
+        _port = null;
         DeviceBus.Tx(Model, $"OPEN {_profile.Address}");
-        _port.Open();
+        // 电路板与采集卡现场常常共用一个 COM 口 —— 共享实例，绝不重复 Open
+        _port = SharedSerialPort.Acquire(_profile, 1000);
+        SharedSerialPort.WarnIfMismatch(_profile, _port);
         DeviceBus.Rx(Model, "OK");
     }
 

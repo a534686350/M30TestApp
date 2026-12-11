@@ -201,11 +201,12 @@ public sealed partial class ConfigViewModel : ViewModelBase
     public int SlotCount
     {
         get => _slotCount;
-        set => SetSlotLayoutField(ref _slotCount, Math.Clamp(value, 1, MaxSlotCountFromStart));
+        // 输入类参数：只记录，不重建表格（重建交给「生成工位表」）
+        set => SetSlotLayoutField(ref _slotCount, Math.Clamp(value, 1, MaxSlotCountFromStart), regenerate: false);
     }
 
     private string _batchNo = $"{DateTime.Now:yyMMdd}_01";
-    public string BatchNo { get => _batchNo; set => SetSlotLayoutField(ref _batchNo, value); }
+    public string BatchNo { get => _batchNo; set => SetSlotLayoutField(ref _batchNo, value, regenerate: false); }
 
     private int _startIndex = 1;
     public int StartIndex
@@ -214,7 +215,8 @@ public sealed partial class ConfigViewModel : ViewModelBase
         set
         {
             var next = Math.Clamp(value, 1, SlotMax);
-            if (!SetSlotLayoutField(ref _startIndex, next)) return;
+            // 输入类参数：逐字输入时不重建表格，避免整表重绘打断录入
+            if (!SetSlotLayoutField(ref _startIndex, next, regenerate: false)) return;
             if (_slotCount > MaxSlotCountFromStart)
             {
                 _slotCount = MaxSlotCountFromStart;

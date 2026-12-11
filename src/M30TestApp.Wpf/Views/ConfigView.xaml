@@ -1318,11 +1318,11 @@
                                         </DockPanel>
                                     </Border>
                                     <StackPanel Margin="12,10,12,12">
-                                        <TextBlock Text="修改后立即按当前参数重新生成"
+                                        <TextBlock Text="修改后点上方「刷新工位表」应用"
                                                    Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
                                         <TextBox Style="{StaticResource ConfigInputBox}" MinHeight="34" Margin="0,6,0,0"
                                                  FontSize="17" FontWeight="Bold" HorizontalContentAlignment="Center"
-                                                 Text="{Binding SlotCount, UpdateSourceTrigger=PropertyChanged}"/>
+                                                 Text="{Binding SlotCount}"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
@@ -1350,7 +1350,7 @@
                                                         <TextBlock Text="起始编号" VerticalAlignment="Center"
                                                                    Foreground="{DynamicResource MutedBrush}" FontSize="11.5"/>
                                                         <TextBox Grid.Column="1" Style="{StaticResource SlotNumBox}"
-                                                                 Text="{Binding StartIndex, UpdateSourceTrigger=PropertyChanged}"/>
+                                                                 Text="{Binding StartIndex}"/>
                                                     </Grid>
                                                 </StackPanel>
                                             </Border>

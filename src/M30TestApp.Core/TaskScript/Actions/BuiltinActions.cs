@@ -52,12 +52,10 @@ public sealed class InitialBoardAction : IAction
         if (ctx.Dac is not null) await ctx.Dac.OpenAsync(ct);
         if (ctx.Board is not null)
         {
-            var sharesPort = ctx.Dac is not null &&
-                             string.Equals(ctx.Board.Address, ctx.Dac.Address, StringComparison.OrdinalIgnoreCase);
-            if (sharesPort)
-                AppLog.Info("Init", $"Board open skipped: shared serial port {ctx.Board.Address} with Dac");
-            else
-                await ctx.Board.OpenAsync(ct);
+            // 电路板和采集卡现场常常共用一个 COM 口。设备层（SharedSerialPort）
+            // 已按端口做引用计数共享，这里可以安全打开 —— 以前"同口就跳过打开"
+            // 会让板卡实际没连上却记一条「已连接」。
+            await ctx.Board.OpenAsync(ct);
         }
         AppLog.Info("Init", "Board/Dac ready");
     }
@@ -660,14 +658,10 @@ public sealed class RunPerformanceTestAction : IAction
         {
             try
             {
-                // Board 和 Dac 可能共享串口
-                var sharesPort = ctx.Dac is not null &&
-                    string.Equals(ctx.Board.Address, ctx.Dac.Address, StringComparison.OrdinalIgnoreCase);
-                if (!sharesPort)
-                {
-                    if (!await ctx.Board.OpenAsync(ct))
-                        throw new InvalidOperationException($"{ctx.Board.Model}@{ctx.Board.Address} 未连接");
-                }
+                // 电路板和采集卡可能共用同一个 COM 口：设备层按端口共享实例，
+                // 直接打开即可（同口不再报「串口冲突 / 拒绝访问」）。
+                if (!await ctx.Board.OpenAsync(ct))
+                    throw new InvalidOperationException($"{ctx.Board.Model}@{ctx.Board.Address} 未连接");
                 AppLog.Info("Init", $"板卡 {ctx.Board.Model} 已连接");
             }
             catch (Exception ex) { throw new InvalidOperationException($"板卡初始化失败：{ex.Message}", ex); }

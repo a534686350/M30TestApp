@@ -917,15 +917,25 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     private SlotLayoutOptions BuildSlotLayoutOptions() => CurrentSlotLayout.ToOptions();
 
-    private bool SetSlotLayoutField<T>(ref T storage, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    /// <summary>
+    /// 写入布局参数并通知板卡映射。
+    /// <paramref name="regenerate"/> 为 true 时顺带重建工位表（板卡容量 / 阀位这类
+    /// 结构性参数用）；工位数量 / 起始编号 / 批次号这类**输入类**参数传 false ——
+    /// 以前它们每敲一个字符就 RegenerateSlots，整张电子表格跟着重绘，
+    /// 输入被打断、表格一直闪（老板反馈「输入编号表格自动刷新」）。
+    /// 现在改成点「生成工位表」才应用。
+    /// </summary>
+    private bool SetSlotLayoutField<T>(ref T storage, T value, bool regenerate = true, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
         var changed = SetField(ref storage, value, name);
-        if (changed)
-        {
-            NotifyBoardLayoutChanged();
+        if (!changed) return false;
+
+        NotifyBoardLayoutChanged();
+        if (regenerate)
             RegenerateSlots();
-        }
-        return changed;
+        else
+            StatusMessage = "参数已修改，点「生成工位表」应用到表格";
+        return true;
     }
 
     private void NotifyBoardLayoutChanged()
