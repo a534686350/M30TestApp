@@ -532,7 +532,7 @@ public sealed class ManualViewModel : ViewModelBase, IDisposable
             await session.Oven.SelfTestAsync();
             await session.Dmm.SelfTestAsync();
             await session.Dac.SelfTestAsync();
-            await session.Board.SelfTestAsync();
+            // 通道板已取消（2026-12-11），自检不再包含它
             Hist("自检完成");
         });
         SendScpiCommand = Wrap("发送指令", async () =>

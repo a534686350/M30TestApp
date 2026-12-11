@@ -7,7 +7,10 @@
          2) 现场机器没装 WebView2 运行时，自动退回 WPF DataGrid 兼容表（能看能改，没有 Excel 粘贴）。
          两者对外暴露同一套 API（LoadSlots / RowsChanged），调用方不用区分。 -->
     <Grid>
-        <wv2:WebView2 x:Name="Web" Visibility="Collapsed" />
+        <!-- 不要设 Visibility="Collapsed"：WebView2 在隐藏状态下导航会被取消
+             （NavigationCompleted 报 ConnectionAborted，界面弹「表格页面加载失败」）。
+             初始化完成前显示为空白，失败时由 HintPanel / 兼容表格覆盖在上层。 -->
+        <wv2:WebView2 x:Name="Web" />
 
         <!-- ── 兼容表格（WebView2 不可用时启用）── -->
         <DockPanel x:Name="FallbackPanel" Visibility="Collapsed">

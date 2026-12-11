@@ -255,7 +255,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         Devices.Add(new DeviceStatusVm("切换单元",  session.Dmm));
         var dacStatus = new DeviceStatusVm("板卡", session.Dac);
         Devices.Add(dacStatus);
-        Devices.Add(new DeviceStatusVm("通道板", session.Board));
+        // 通道板已取消（2026-12-11）：现场只有采集板，顶栏不再显示这一项
 
         TestRun = new TestRunViewModel(session);
         LongTermStability = new TestRunViewModel(session, isLongTermStabilityMode: true);
@@ -470,12 +470,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (Devices.Count < 5) return;
+            if (Devices.Count < 4) return;
             Devices[0].SetDevice(Session.Pressure);
             Devices[1].SetDevice(Session.Oven);
             Devices[2].SetDevice(Session.Dmm);
             Devices[3].SetDevice(Session.Dac);
-            Devices[4].SetDevice(Session.Board);
 
             OnPropertyChanged(nameof(DeviceModeText));
             OnPropertyChanged(nameof(DeviceModeLed));

@@ -182,17 +182,15 @@ public partial class PreflightWindow : Window
             Add(label, () => DevicePreflight.ProbeAsync(label, dmm, CancellationToken.None));
         }
 
-        // 电路板采集模式才需要电路板与 DAC
+        // 电路板采集模式才需要采集板；通道板已取消（2026-12-11），不再检测
         if (!dmmMode)
         {
-            if (_session.Board is not null)
-                Add("电路板", () => DevicePreflight.ProbeAsync("电路板", _session.Board, CancellationToken.None));
             if (_session.Dac is not null)
                 Add("DAC 板卡", () => DevicePreflight.ProbeAsync("DAC 板卡", _session.Dac, CancellationToken.None));
         }
         else
         {
-            Skip("电路板 / DAC", "万用表采集模式不使用");
+            Skip("DAC 板卡", "万用表采集模式不使用");
         }
 
         return list;

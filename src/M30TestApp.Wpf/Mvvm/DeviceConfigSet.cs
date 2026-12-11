@@ -19,11 +19,15 @@ namespace M30TestApp.Wpf.Mvvm;
 /// </summary>
 public sealed class DeviceConfigSet : ViewModelBase
 {
-    /// <summary>设备页展示的类别与顺序（现场实际用到的六类）。</summary>
+    /// <summary>
+    /// 设备页展示的类别与顺序（现场实际用到的五类）。
+    /// **通道板已取消（2026-12-11）**：现场只有采集板，通道切换由采集板自己完成；
+    /// 通道板再挂一个串口只会在同一 COM 口上和采集板抢端口。
+    /// </summary>
     private static readonly DeviceKind[] ConfigurableKinds =
     {
         DeviceKind.Pressure, DeviceKind.Oven, DeviceKind.Dmm,
-        DeviceKind.Dac, DeviceKind.Power, DeviceKind.Board,
+        DeviceKind.Dac, DeviceKind.Power,
     };
 
     /// <summary>GPIB 设备的总线候选（现场常见 0/1，给到 3 够用）。</summary>

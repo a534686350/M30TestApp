@@ -48,6 +48,8 @@ public partial class SlotSheetView : UserControl
     private string? _pendingJson;
     private string? _lastJson;          // 最近一次灌入的数据：主题切换重载后用它恢复
     private string _loadedTheme = "";   // 页面当前用的主题，避免重复重载
+    private int _navRetry;              // 导航被中断（ConnectionAborted）的连续重试次数
+    private bool _initializing;         // 防止切页签时并发初始化，把导航打断
 
     // ── 兼容表格（WebView2 不可用时）──
     private readonly ObservableCollection<SlotSheetRow> _fallbackRows = new();
@@ -97,21 +99,38 @@ public partial class SlotSheetView : UserControl
 
         try
         {
-            _loadedTheme = theme;
-            _ready = false;
             _pendingJson = _lastJson;   // 重载后 ready 时回填
-
-            var sheetDir = Path.Combine(AppPaths.BaseDir, "Web", "sheet");
-            _web.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                "m30.sheet", sheetDir, CoreWebView2HostResourceAccessKind.Allow);
-
-            _web.Source = new Uri($"https://m30.sheet/slots.html?theme={theme}&v={DateTime.Now.Ticks}");
+            NavigateSheet();
             AppLog.Info("Sheet", $"表格已按 {theme} 主题重载");
         }
         catch (Exception ex)
         {
             AppLog.Warn("Sheet", $"表格换肤失败：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 导航到工位表页面。**所有重载都走这里** —— 换主题、失败重试、初始化。
+    ///
+    /// 注意：**不要在这里调 <c>SetVirtualHostNameToFolderMapping</c>**。那个调用会取消
+    /// 当前正在进行的导航 —— 以前每次导航都顺手设一次映射，结果导航自己把自己打断，
+    /// NavigationCompleted 永远报 ConnectionAborted，界面就弹「表格页面加载失败」。
+    /// 映射只在初始化时设一次（见 InitializeAsync）。
+    /// </summary>
+    private void NavigateSheet()
+    {
+        if (_web?.CoreWebView2 is null) return;
+
+        var dark = IsDarkTheme() ? "dark" : "light";
+        _loadedTheme = dark;
+        _ready = false;
+
+        // 直接走 file:// —— 现场反馈虚拟域名（https://m30.sheet/…）在新版 WebView2 上
+        // 导航会被取消（ConnectionAborted），表格页打不开。
+        // 表格页只加载同目录的 xspreadsheet.js/css，file:// 完全够用。
+        var page = Path.Combine(AppPaths.BaseDir, "Web", "sheet", "slots.html");
+        var uri = new Uri(page).AbsoluteUri + $"?theme={dark}&v={DateTime.Now.Ticks}";
+        _web.CoreWebView2.Navigate(uri);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -127,6 +146,10 @@ public partial class SlotSheetView : UserControl
 
     private async Task InitializeAsync()
     {
+        // 切页签来回点会重复进 Loaded：并发的第二次 InitializeAsync 会再设一次 Source，
+        // 把第一次的导航打断（ConnectionAborted），界面就弹「表格页面加载失败」。
+        if (_initializing) return;
+        _initializing = true;
         try
         {
             // 运行时检查：现场老机器可能没装 WebView2 Runtime
@@ -144,29 +167,58 @@ public partial class SlotSheetView : UserControl
                 "M30TestApp", "WebView2");
             Directory.CreateDirectory(userData);
 
-            var env = await CoreWebView2Environment.CreateAsync(null, userData);
+            // 关掉 GPU 加速 / 沙箱：工控机、远程桌面、老显卡上 WebView2 的渲染进程
+            // 一导航就崩（ProcessFailed = RenderProcessExited, Crashed），
+            // 表现就是「表格页面加载失败 ConnectionAborted」，而且时好时坏。
+            // 页面是本地离线 html，不需要渲染沙箱。
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments =
+                    "--disable-gpu --disable-gpu-compositing --disable-software-rasterizer " +
+                    "--no-sandbox --disable-dev-shm-usage"
+            };
+            var env = await CoreWebView2Environment.CreateAsync(null, userData, options);
             await Web.EnsureCoreWebView2Async(env);
 
-            // 用虚拟域名映射本地目录，避免 file:// 的各种限制
-            Web.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                "m30.sheet", sheetDir, CoreWebView2HostResourceAccessKind.Allow);
-
             Web.CoreWebView2.WebMessageReceived += OnWebMessage;
-            Web.CoreWebView2.NavigationCompleted += (_, args) =>
+            Web.CoreWebView2.NavigationStarting += (_, args) =>
+                AppLog.Info("Sheet", $"导航开始 {args.Uri}");
+            Web.CoreWebView2.ProcessFailed += (_, args) =>
+                AppLog.Warn("Sheet", $"WebView2 进程异常：{args.ProcessFailedKind}（{args.Reason}）");
+            Web.CoreWebView2.NavigationCompleted += async (_, args) =>
             {
-                if (!args.IsSuccess)
+                if (args.IsSuccess)
                 {
-                    AppLog.Warn("Sheet", $"表格页面加载失败：{args.WebErrorStatus}");
-                    ShowHint("表格页面加载失败", args.WebErrorStatus.ToString());
+                    _navRetry = 0;
+                    // 之前失败过留下「加载失败」面板时，成功了要把页面放回来
+                    HintPanel.Visibility = Visibility.Collapsed;
+                    if (!_fallbackActive) Web.Visibility = Visibility.Visible;
+                    return;
                 }
+
+                // 主动重载（换主题 / 切页签重新导航）会把上一次导航打断，
+                // 报 ConnectionAborted。这不是真失败，静默重试，别弹「加载失败」。
+                if (args.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted && _navRetry < 3)
+                {
+                    _navRetry++;
+                    AppLog.Warn("Sheet", $"表格导航被中断（{args.WebErrorStatus}），第 {_navRetry} 次重试");
+                    try
+                    {
+                        await Task.Delay(300);
+                        NavigateSheet();
+                    }
+                    catch (Exception ex) { AppLog.Warn("Sheet", $"重试导航失败：{ex.Message}"); }
+                    return;
+                }
+
+                AppLog.Warn("Sheet", $"表格页面加载失败：{args.WebErrorStatus}");
+                ShowHint("表格页面加载失败", args.WebErrorStatus.ToString());
             };
 
-            // 带版本参数，避免 WebView2 用缓存的旧页面
-            // 主题跟着程序走：深浅色都真正换肤（canvas 颜色由页面读 window.XS_THEME 决定）
-            var dark = IsDarkTheme() ? "dark" : "light";
-            _loadedTheme = dark;
-            Web.Source = new Uri($"https://m30.sheet/slots.html?theme={dark}&v={DateTime.Now.Ticks}");
+            // 先把控件显示出来再导航：WebView2 在 Collapsed 状态下导航会被取消
+            // （NavigationCompleted 直接报 ConnectionAborted，界面弹「表格页面加载失败」）
             Web.Visibility = Visibility.Visible;
+            NavigateSheet();
             AppLog.Info("Sheet", $"电子表格控件已初始化（WebView2 {version}）");
         }
         catch (Exception ex)
@@ -176,6 +228,10 @@ public partial class SlotSheetView : UserControl
             // 能看、能改、改完照样保存，只是没有 Excel 式整片粘贴和拖动填充。
             AppLog.Warn("Sheet", $"电子表格控件初始化失败，切换兼容表格：{ex.Message}");
             EnableFallback(ex.Message);
+        }
+        finally
+        {
+            _initializing = false;
         }
     }
 
@@ -323,6 +379,7 @@ public partial class SlotSheetView : UserControl
             if (type == "ready")
             {
                 _ready = true;
+                AppLog.Info("Sheet", "表格页面就绪");
                 if (_pendingJson is not null)
                 {
                     PushToWeb(_pendingJson);

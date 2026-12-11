@@ -196,9 +196,10 @@ public static class SlotLayoutHelper
         {
             var slotNo = slotNos[i];
             string slotName = $"Slot{slotNo}";
-            string serialNo = opt.AutoNumber
-                ? $"{opt.BatchNo}#{serial}"
-                : $"{opt.BatchNo}#{slotNo}";
+            // 序列号 = 「批次号-两位序号」，现场要求 144011-01 → 144011-01-01、-02 …
+            // 不自动编号时用工位号当序号（1 号工位 → 01）。
+            var seq = opt.AutoNumber ? serial : slotNo;
+            string serialNo = $"{opt.BatchNo}-{seq.ToString("00", CultureInfo.InvariantCulture)}";
 
             list.Add(new SlotEntry(
                 Slot: slotName,

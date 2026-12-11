@@ -322,6 +322,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         LoadSlotLayoutFromIni();
         LoadSerialHistory();
         foreach (var s in session.Slots.Entries) Slots.Add(s);
+        // 从现有表反推「这批序列号是哪个批次号生成的」：
+        // 整表都是 {批次号}-NN 格式时就是自动编号，改批次号后点生成即重排；
+        // 扫码/手填的真实芯片号没有统一前缀，反推不出批次号 → 不会被覆盖。
+        _serialBatchNo = DetectAutoSerialBatchNo() ?? _batchNo;
         // CSV 是当前真源，优先级高于历史表
         foreach (var s in Slots)
             if (!string.IsNullOrWhiteSpace(s.SerialNo)) _serialHistory[s.Slot] = s.SerialNo;
@@ -398,6 +402,45 @@ public sealed partial class ConfigViewModel : ViewModelBase
     /// 落盘在 setting\工位序列号历史.csv，重启后照样能恢复。
     /// </summary>
     private readonly Dictionary<string, string> _serialHistory = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 上次生成/加载工位表时用的批次号。用来判断「批次号改过了」——
+    /// 改过就按新批次号重排自动编号的序列号（旧批次号开头的那些），
+    /// 扫码/手填的真实芯片号不受影响。
+    /// </summary>
+    private string _serialBatchNo = "";
+
+    /// <summary>序列号是不是「批次号 + 序号」的自动编号格式（含老版本的 # 分隔）。</summary>
+    private static bool IsAutoSerialOf(string? serial, string batchNo) =>
+        !string.IsNullOrEmpty(batchNo) && !string.IsNullOrWhiteSpace(serial) &&
+        (serial.StartsWith(batchNo + "-", StringComparison.OrdinalIgnoreCase) ||
+         serial.StartsWith(batchNo + "#", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// 整表序列号是否同一个批次号自动生成 —— 是就返回那个批次号，否则 null。
+    /// 格式：<c>{批次号}-{数字}</c>（老版 <c>{批次号}#{数字}</c>）；只要有一行不带
+    /// 统一前缀 + 纯数字尾巴，就认为表里有手填/扫码的真实芯片号，返回 null 不动它。
+    /// </summary>
+    private string? DetectAutoSerialBatchNo()
+    {
+        string? prefix = null;
+        foreach (var s in Slots)
+        {
+            var serial = s.SerialNo;
+            if (string.IsNullOrWhiteSpace(serial)) continue;
+
+            var idx = Math.Max(serial.LastIndexOf('-'), serial.LastIndexOf('#'));
+            if (idx <= 0) return null;
+
+            var head = serial[..idx];
+            var tail = serial[(idx + 1)..];
+            if (tail.Length == 0 || !tail.All(char.IsDigit)) return null;
+
+            if (prefix is null) prefix = head;
+            else if (!string.Equals(prefix, head, StringComparison.OrdinalIgnoreCase)) return null;
+        }
+        return prefix;
+    }
 
     private static string SerialHistoryPath =>
         Path.Combine(AppPaths.SettingDir, "工位序列号历史.csv");
@@ -964,10 +1007,26 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     private void RegenerateSlotsCore(bool forceDmmChannels)
     {
+        // 批次号改了 → 序列号必须按新批次号重排（现场：批次 144011-01 改完，
+        // 表里应该变成 144011-01-01、144011-01-02 …）。
+        // 只丢「自动编号格式」（以上次批次号开头）的旧值；扫码/手填的真实芯片号仍然保留。
+        var batchChanged = !string.IsNullOrEmpty(_serialBatchNo) &&
+                           !string.Equals(_serialBatchNo, _batchNo, StringComparison.OrdinalIgnoreCase);
+
         // 序列号历史（按工位号）：现场同一块板会反复换「工位范围」跑
         // （19-25 → 全部 → 37-45 …），范围外的序列号不该被清掉，
         // 所以每张表生成前都把当前值并进历史，重建时按工位号回填。
         var preserved = SlotLayoutHelper.CollectSerialMap(Slots);
+        if (batchChanged)
+        {
+            foreach (var key in preserved.Where(kv => IsAutoSerialOf(kv.Value, _serialBatchNo))
+                                         .Select(kv => kv.Key).ToList())
+                preserved.Remove(key);
+            foreach (var key in _serialHistory.Where(kv => IsAutoSerialOf(kv.Value, _serialBatchNo))
+                                              .Select(kv => kv.Key).ToList())
+                _serialHistory.Remove(key);
+        }
+
         foreach (var kv in preserved) _serialHistory[kv.Key] = kv.Value;
         var preservedAll = new Dictionary<string, string>(_serialHistory, StringComparer.OrdinalIgnoreCase);
 
@@ -993,6 +1052,7 @@ public sealed partial class ConfigViewModel : ViewModelBase
         foreach (var s in Slots)
             if (!string.IsNullOrWhiteSpace(s.SerialNo)) _serialHistory[s.Slot] = s.SerialNo;
         SaveSerialHistory();
+        _serialBatchNo = _batchNo;   // 本次用的批次号，下次判断「批次号变了没有」
 
         // 重建后立刻落盘并同步到会话 —— 否则现场「工位表显示 54 个，跑测试还是 10 个」。
         // 启动期（_slotPersistReady=false）不写，避免把 ini 原样覆盖一遍。

@@ -165,7 +165,12 @@ public sealed class TestSession : IDisposable
         Dmm      = Dmms[0];
 
         Dac      = factory.CreateDac(Station.Require(DeviceKind.Dac));
-        Board    = factory.CreateBoard(Station.Require(DeviceKind.Board));
+
+        // 通道板已取消（2026-12-11 现场）：只留采集板。通道板固定用 SIM ——
+        // 它和采集板常常配在同一个 COM 口上，再开真串口就是「串口冲突」，
+        // 而且现场本来就不接这块板。ini 里残留的 [Device.Board] 段直接忽略。
+        var boardProfile = Station.Require(DeviceKind.Board);
+        Board    = new M30TestApp.Core.Devices.Sim.SimBoard(boardProfile.Model, boardProfile.Address, Commands);
 
         // 不再自动探测/切换：真实设备或 SIM 由设置里的「设备后端」手动决定。
     }
