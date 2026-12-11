@@ -298,7 +298,11 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
             CurrentStep = $"[{e.Index + 1}/{e.Total}] {e.Command}";
             // 有业务进度（温度点×压力点）时以业务进度为准：
             // 整个测试只有 Run:DmmAutoTest 一个步骤，用步骤数会一直显示 1/1=100%。
-            if (_session.Context.ProgressTotal <= 0)
+            //
+            // 注意：命令**开始**的那一刻动作体还没跑，Context.ProgressTotal 仍是 0，
+            // 所以这里必须再判 e.Total > 1 —— 否则单命令脚本会在第一瞬间写进 1/1=100%，
+            // 之后哪怕业务进度在涨，界面也一直卡在 100%（老板 2026-12-11 报的就是这个）。
+            if (_session.Context.ProgressTotal <= 0 && e.Total > 1)
             {
                 ProgressIndex = e.Index + 1;
                 ProgressTotal = e.Total;
@@ -1052,6 +1056,10 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         // 清掉上一轮的业务进度，否则电路板模式（不设 ProgressTotal）会残留上次的值
         _session.Context.ProgressDone = 0;
         _session.Context.ProgressTotal = 0;
+        // 界面上的进度也必须归零：以前只清了 Context，ProgressIndex/ProgressTotal 还停在上轮的
+        // 100/100，而电路板模式根本不设业务进度 → 进度条整轮都显示 100%。
+        ProgressIndex = 0;
+        ProgressTotal = 0;
 
         if (_isLongTermStabilityMode)
         {
