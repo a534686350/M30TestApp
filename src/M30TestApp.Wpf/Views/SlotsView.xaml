@@ -103,9 +103,15 @@
 
                     <Rectangle Style="{StaticResource VDivider}"/>
                     <TextBlock Text="批次号" Style="{StaticResource ToolLabel}"/>
+                    <!-- 默认 LostFocus：输入完离开输入框即按新批次号重排序列号
+                         （逐字回写会每敲一个字符重建一次表格）。回车也立即生效。 -->
                     <TextBox Style="{StaticResource NumBox}" Width="108"
-                             Text="{Binding Config.BatchNo, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="写入报表的批次号，例：260826_01"/>
+                             Text="{Binding Config.BatchNo}"
+                             ToolTip="写入报表的批次号，例：260826_01；改完失焦或回车，表格序列号自动变成「批次号-01、-02…」">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding Config.RegenerateSlotsCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
 
                     <Rectangle Style="{StaticResource VDivider}"/>
                     <CheckBox Content="自动编号" VerticalAlignment="Center"

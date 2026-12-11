@@ -206,7 +206,14 @@ public sealed partial class ConfigViewModel : ViewModelBase
     }
 
     private string _batchNo = $"{DateTime.Now:yyMMdd}_01";
-    public string BatchNo { get => _batchNo; set => SetSlotLayoutField(ref _batchNo, value, regenerate: false); }
+
+    /// <summary>
+    /// 批次号。改完（失焦 / 回车）**自动重建工位表** —— 序列号就是「批次号-序号」，
+    /// 现场改批次号就是要表里的序号跟着变（老板 2026-12-11：输入 100110-01，
+    /// 表里要变成 100110-01-01、-02 …）。
+    /// 工位数量 / 起始编号仍然是手动点「生成工位表」，避免逐字输入时整表乱跳。
+    /// </summary>
+    public string BatchNo { get => _batchNo; set => SetSlotLayoutField(ref _batchNo, value); }
 
     private int _startIndex = 1;
     public int StartIndex

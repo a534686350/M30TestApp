@@ -1452,7 +1452,7 @@
                                         <StackPanel Margin="0,0,0,10">
                                             <TextBlock Text="批次号" Style="{StaticResource FieldLabel}"/>
                                             <TextBox Style="{StaticResource ConfigInputBox}"
-                                                     Text="{Binding BatchNo, UpdateSourceTrigger=PropertyChanged}"/>
+                                                     Text="{Binding BatchNo}"/>
                                         </StackPanel>
                                         <StackPanel Margin="0,0,0,10">
                                             <TextBlock Text="起始 ID" Style="{StaticResource FieldLabel}"/>

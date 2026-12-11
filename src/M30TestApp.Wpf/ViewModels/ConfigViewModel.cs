@@ -362,7 +362,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         BatchGenerateSlotsCommand = new RelayCommand(_ => BatchGenerateSlots());
         ImportSlotsCommand = new RelayCommand(_ => ImportSlots());
         ExportSlotsCommand = new RelayCommand(_ => ExportSlots());
-        RegenerateSlotsCommand = new RelayCommand(_ => ConfirmAndRegenerateSlots());
+        // 点「生成工位表」直接生效：序列号保护已经在 RegenerateSlotsCore 里做了
+        // （只重排自动编号格式的旧值，扫码/手填的真实芯片号保留），
+        // 再加一道确认框现场只会以为「点了没反应」。
+        RegenerateSlotsCommand = new RelayCommand(_ => RegenerateSlots());
         NewPlanFolderCommand = new RelayCommand(_ => NewPlanFolder());
         BulkEditPressurePointsCommand = new RelayCommand(_ => BulkEditPressurePoints());
         BulkEditTempPointsCommand = new RelayCommand(_ => BulkEditTempPoints());
@@ -418,8 +421,11 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     /// <summary>
     /// 整表序列号是否同一个批次号自动生成 —— 是就返回那个批次号，否则 null。
-    /// 格式：<c>{批次号}-{数字}</c>（老版 <c>{批次号}#{数字}</c>）；只要有一行不带
-    /// 统一前缀 + 纯数字尾巴，就认为表里有手填/扫码的真实芯片号，返回 null 不动它。
+    ///
+    /// 认这些尾巴（老版本留下的格式都算）：
+    ///   <c>{批次号}-01</c>、<c>{批次号}#1</c>、<c>{批次号}#1_1</c>
+    /// 即：分隔符（最后一个 <c>-</c> 或 <c>#</c>）之后必须是数字，后面只允许再跟数字/下划线。
+    /// 只要有一行对不上（真实芯片号 <c>SN12345</c> 之类），就返回 null，绝不动它。
     /// </summary>
     private string? DetectAutoSerialBatchNo()
     {
@@ -434,7 +440,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
             var head = serial[..idx];
             var tail = serial[(idx + 1)..];
-            if (tail.Length == 0 || !tail.All(char.IsDigit)) return null;
+            // 尾巴必须是「数字开头、只含数字和下划线」—— 25032014_12#1_1 这种老格式也算
+            if (tail.Length == 0 || !char.IsDigit(tail[0])) return null;
+            if (!tail.All(c => char.IsDigit(c) || c == '_')) return null;
 
             if (prefix is null) prefix = head;
             else if (!string.Equals(prefix, head, StringComparison.OrdinalIgnoreCase)) return null;
