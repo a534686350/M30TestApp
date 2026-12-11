@@ -322,10 +322,17 @@ public sealed partial class ConfigViewModel : ViewModelBase
         LoadSlotLayoutFromIni();
         LoadSerialHistory();
         foreach (var s in session.Slots.Entries) Slots.Add(s);
-        // 从现有表反推「这批序列号是哪个批次号生成的」：
-        // 整表都是 {批次号}-NN 格式时就是自动编号，改批次号后点生成即重排；
-        // 扫码/手填的真实芯片号没有统一前缀，反推不出批次号 → 不会被覆盖。
-        _serialBatchNo = DetectAutoSerialBatchNo() ?? _batchNo;
+        // 从 ini 读「上次生成工位表用的批次号」；老配置没有这个键时，再从表里反推。
+        _serialBatchNo = (_settingIni.Get("Slots", "SerialBatchNo", "") ?? "").Trim();
+        if (_serialBatchNo.Length == 0)
+        {
+            var detected = DetectAutoSerialBatchNo();
+            // 表里有序列号但反推不出一致批次号（现场老数据混着 100110-01-07 /
+            // 141001-01-11 / 261020_01#18 好几种前缀）→ 当作旧批次号生成的，
+            // 第一次点「生成工位表」就整表重排，不会卡在「一部分改了、一部分没改」。
+            _serialBatchNo = detected
+                ?? (Slots.Any(s => !string.IsNullOrWhiteSpace(s.SerialNo)) ? "__legacy__" : _batchNo);
+        }
         // CSV 是当前真源，优先级高于历史表
         foreach (var s in Slots)
             if (!string.IsNullOrWhiteSpace(s.SerialNo)) _serialHistory[s.Slot] = s.SerialNo;
@@ -408,16 +415,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     /// <summary>
     /// 上次生成/加载工位表时用的批次号。用来判断「批次号改过了」——
-    /// 改过就按新批次号重排自动编号的序列号（旧批次号开头的那些），
-    /// 扫码/手填的真实芯片号不受影响。
+    /// 改过就整表按新批次号重排序列号。
     /// </summary>
     private string _serialBatchNo = "";
-
-    /// <summary>序列号是不是「批次号 + 序号」的自动编号格式（含老版本的 # 分隔）。</summary>
-    private static bool IsAutoSerialOf(string? serial, string batchNo) =>
-        !string.IsNullOrEmpty(batchNo) && !string.IsNullOrWhiteSpace(serial) &&
-        (serial.StartsWith(batchNo + "-", StringComparison.OrdinalIgnoreCase) ||
-         serial.StartsWith(batchNo + "#", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// 整表序列号是否同一个批次号自动生成 —— 是就返回那个批次号，否则 null。
@@ -1015,9 +1015,12 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     private void RegenerateSlotsCore(bool forceDmmChannels)
     {
-        // 批次号改了 → 序列号必须按新批次号重排（现场：批次 144011-01 改完，
-        // 表里应该变成 144011-01-01、144011-01-02 …）。
-        // 只丢「自动编号格式」（以上次批次号开头）的旧值；扫码/手填的真实芯片号仍然保留。
+        // 批次号改了 → **整表序列号按新批次号重排**（现场：批次 100110-01 改完，
+        // 所有工位都要变成 100110-01-01、100110-01-02 …，不能只改一部分）。
+        //
+        // 以前只重排「以上次批次号开头」的行，现场老数据混着好几种前缀
+        // （100110-01-07 / 141001-01-11 / 261020_01#18），结果只刷了一部分 ——
+        // 老板 2026-12-11 反馈「并没有全部序列号都刷新」。现在改批次号一律全表重排。
         var batchChanged = !string.IsNullOrEmpty(_serialBatchNo) &&
                            !string.Equals(_serialBatchNo, _batchNo, StringComparison.OrdinalIgnoreCase);
 
@@ -1027,12 +1030,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
         var preserved = SlotLayoutHelper.CollectSerialMap(Slots);
         if (batchChanged)
         {
-            foreach (var key in preserved.Where(kv => IsAutoSerialOf(kv.Value, _serialBatchNo))
-                                         .Select(kv => kv.Key).ToList())
-                preserved.Remove(key);
-            foreach (var key in _serialHistory.Where(kv => IsAutoSerialOf(kv.Value, _serialBatchNo))
-                                              .Select(kv => kv.Key).ToList())
-                _serialHistory.Remove(key);
+            preserved.Clear();
+            _serialHistory.Clear();
+            AppLog.Info("Config", $"批次号 {_serialBatchNo} → {_batchNo}，整表序列号按新批次号重排");
         }
 
         foreach (var kv in preserved) _serialHistory[kv.Key] = kv.Value;
@@ -1091,6 +1091,8 @@ public sealed partial class ConfigViewModel : ViewModelBase
         CurrentSlotLayout.SaveToIni(_settingIni);
         _settingIni.Set("Slots", "LastPlan", Plan.Name);
         _settingIni.Set("Slots", "LastPlanFolder", _selectedPlanFolder);
+        // 记住这次生成用的批次号：下次改批次号时靠它判断「要不要全表重排」
+        _settingIni.Set("Slots", "SerialBatchNo", _serialBatchNo);
     }
 
     private void LoadDeviceSettings()

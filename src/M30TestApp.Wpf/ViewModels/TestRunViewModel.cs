@@ -49,9 +49,39 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
 
     public string Status { get => _status; set => SetField(ref _status, value); }
     public string CurrentStep { get => _currentStep; set => SetField(ref _currentStep, value); }
-    public int ProgressIndex { get => _progressIndex; set { if (SetField(ref _progressIndex, value)) OnPropertyChanged(nameof(ProgressPercentValue)); } }
-    public int ProgressTotal { get => _progressTotal; set { if (SetField(ref _progressTotal, value)) OnPropertyChanged(nameof(ProgressPercentValue)); } }
+    public int ProgressIndex { get => _progressIndex; set { if (SetField(ref _progressIndex, value)) NotifyProgressTexts(); } }
+    public int ProgressTotal { get => _progressTotal; set { if (SetField(ref _progressTotal, value)) NotifyProgressTexts(); } }
     public double ProgressPercentValue => ProgressTotal <= 0 ? 0 : Math.Clamp((double)ProgressIndex / ProgressTotal * 100.0, 0, 100);
+
+    /// <summary>当前进度「已完成 / 总数」（原来这里显示百分比，现场觉得没意义）。</summary>
+    public string ProgressDoneText => ProgressTotal <= 0 ? "— / —" : $"{ProgressIndex} / {ProgressTotal}";
+
+    /// <summary>还剩多少个采集点。</summary>
+    public string ProgressRemainText => ProgressTotal <= 0
+        ? "剩余 —"
+        : $"剩余 {Math.Max(0, ProgressTotal - ProgressIndex)} 点";
+
+    /// <summary>按「已用时间 ÷ 已完成点数」推算的剩余时间。</summary>
+    public string EtaText
+    {
+        get
+        {
+            if (_startedAt is not { } start || ProgressIndex <= 0 || ProgressTotal <= ProgressIndex)
+                return "预计 —";
+            var perUnit = (DateTime.Now - start).TotalSeconds / ProgressIndex;
+            var remain = TimeSpan.FromSeconds(Math.Max(0, perUnit * (ProgressTotal - ProgressIndex)));
+            var text = remain.TotalHours >= 1 ? remain.ToString(@"h\:mm\:ss") : remain.ToString(@"m\:ss");
+            return $"预计还需 {text}";
+        }
+    }
+
+    private void NotifyProgressTexts()
+    {
+        OnPropertyChanged(nameof(ProgressPercentValue));
+        OnPropertyChanged(nameof(ProgressDoneText));
+        OnPropertyChanged(nameof(ProgressRemainText));
+        OnPropertyChanged(nameof(EtaText));
+    }
     public int CurrentTempIndex { get => _currentTempIndex; private set { if (SetField(ref _currentTempIndex, value)) OnPropertyChanged(nameof(TempPointProgressText)); } }
     public int TotalTempPoints { get => _totalTempPoints; private set { if (SetField(ref _totalTempPoints, value)) OnPropertyChanged(nameof(TempPointProgressText)); } }
     public string TempPointProgressText => $"{CurrentTempIndex} / {TotalTempPoints}";
@@ -203,6 +233,7 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
                     : _session.Context.CurrentStage;
                 PressureProgress = ResolvePressureProgress();
                 OnPropertyChanged(nameof(StageLine));   // 保温分钟数每秒在走
+                OnPropertyChanged(nameof(EtaText));     // 剩余时间每秒重算
 
                 // 进度按业务采集单元走（温度点×压力点），不按任务步骤数
                 // —— 整个测试只有一个 Run:DmmAutoTest 步骤，用步骤数会一直 100%。
