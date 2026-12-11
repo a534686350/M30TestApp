@@ -390,6 +390,15 @@ public sealed class RunPerformanceTestAction : IAction
 
         AppLog.Info("Run", $"开始完整性能测试：方案={ctx.Plan.Name}，传感器={ctx.Plan.SensorType}，工位数={ctx.Slots.Entries.Count}");
 
+        // 业务进度：按「温度点 × 每温度点采集点」算。
+        // 整个测试只有 Run:PerformanceTest 一个任务步骤，用步骤数算进度永远是 1/1=100%，
+        // 现场看到的进度条整轮不动就是这个原因（2026-12-11）。
+        var perTempPoints = ctx.Plan.PressurePoints.Count;
+        if (perTempPoints >= 2 && ctx.Plan.TestHysteresis) perTempPoints += perTempPoints - 1;  // 回差跳过最高点
+        ctx.ProgressTotal = Math.Max(1, ctx.Plan.TempPoints.Count * perTempPoints);
+        // 续测：已经测完的温度点/压力点直接算进已完成，别从 0 重新数
+        ctx.ProgressDone = Math.Clamp(startTi * perTempPoints + startPi, 0, ctx.ProgressTotal);
+
         // ── 0. 初始化设备 ────────────────────────────────────────
         await InitDevicesAsync(ctx, ct);
 
@@ -496,6 +505,7 @@ public sealed class RunPerformanceTestAction : IAction
                 {
                     AppLog.Info("Run", $"跳过 {tp.Name}-{pp.Name} USG 采集（用户选择）");
                 }
+                ctx.ProgressDone++;   // 该压力点处理完（跳过也算），进度 +1
 
                 TestCheckpoint.Save(ctx, ti, pi + 1, leakDone);
             }
@@ -515,6 +525,7 @@ public sealed class RunPerformanceTestAction : IAction
                     AppLog.Info("Run", $"开始采集 {tp.Name}-{pp.Name} USG_R（回差，全部工位）");
                     await SamplePressurePointByValveGroupAsync(ctx, tp, pp, true, ct);
                     AppLog.Info("Run", $"采集完成 {tp.Name}-{pp.Name} USG_R（回差）");
+                    ctx.ProgressDone++;   // 一个回差点采完 → 进度 +1
                 }
             }
 
