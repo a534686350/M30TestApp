@@ -390,14 +390,13 @@ public static class TemplatePerformanceExporter
     }
 
     /// <summary>
-    /// 晶圆编号（C 列）：优先取运行设置窗口录入的 [Report] WaferNo，
-    /// 留空则用序列号去掉最后一段工位序号自动推导。
-    /// 2026-12-03 起只写编号本身，不再拼型号 —— 型号输入框已从运行设置窗口移除。
+    /// 报表 C 列编号：按该工位自己的序列号推导（去掉最后一段工位序号 = 批次号-工位编号）。
+    /// 2026-12-14 起不再读 [Report] WaferNo —— 运行设置窗口的编号输入已删除，
+    /// 留着这个优先级会让「文件名用序列号、C 列用旧编号」对不上。
     /// </summary>
     private static string WaferNumber(TaskContext ctx, SlotEntry slot)
     {
-        var configured = ctx.Settings.Get("Report", "WaferNo", "").Trim();
-        var wafer = configured.Length > 0 ? configured : StripSlotSuffix(slot.SerialNo ?? "");
+        var wafer = StripSlotSuffix(slot.SerialNo ?? "");
         return string.IsNullOrWhiteSpace(wafer) ? ResolveModelName(ctx) : wafer;
     }
 
@@ -411,16 +410,21 @@ public static class TemplatePerformanceExporter
     }
 
     /// <summary>
-    /// 报表文件名用的晶圆编号：优先取运行设置窗口录入的 [Report] WaferNo，
-    /// 留空则取第一个工位序列号去掉末段工位序号（与界面「自动：」提示一致）。
-    /// 现场要求（2026-12-03）：报表只按晶圆号命名，文件名不再带型号。
+    /// 报表文件名 / 报表 C 列用的编号（2026-12-14 修订）。
+    ///
+    /// 不再读 <c>[Report] WaferNo</c>（运行设置窗口里的「晶圆编号」输入已删除），
+    /// 一律按工位表命名：取第一个工位序列号去掉最后一段工位序号 ——
+    /// 序列号是 <c>{批次号}-{板号}-{工位序号}</c>，截掉末段正好是「批次号-工位编号」，
+    /// 例如 <c>144011-01-03</c> → <c>144011-01</c>。
+    /// 序列号还没生成时退回 <c>[Slots] BatchNo</c>；都没有则返回空（调用方回落到型号命名）。
     /// </summary>
     public static string ResolveWaferNo(TaskContext ctx)
     {
-        var configured = (ctx.Settings.Get("Report", "WaferNo", "") ?? "").Trim();
-        if (configured.Length > 0) return configured;
         var first = ctx.Slots.Entries.FirstOrDefault()?.SerialNo ?? "";
-        return StripSlotSuffix(first);
+        var fromSerial = StripSlotSuffix(first);
+        if (!string.IsNullOrWhiteSpace(fromSerial)) return fromSerial;
+
+        return (ctx.Settings.Get("Slots", "BatchNo", "") ?? "").Trim();
     }
 
     /// <summary>

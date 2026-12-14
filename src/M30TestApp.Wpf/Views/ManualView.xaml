@@ -576,7 +576,11 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
+                    <!-- Height=Auto / MinHeight=0 必须写：本页顶部有「紧凑化」的隐式 TextBox 样式
+                         （Height=24、MinHeight=24），DockPanel 的 LastChildFill 子元素会被强制成
+                         24px 且在剩余空间里垂直居中 —— 日志文字看起来被卡片头挡住就是这个原因。 -->
                     <TextBox x:Name="DataIoTextBox" Text="{Binding DataIo.Text, Mode=OneWay}"
+                             Height="Auto" MinHeight="0"
                              BorderThickness="0" FontFamily="Consolas" FontSize="12"
                              Background="{DynamicResource SurfaceBrush}"
                              IsReadOnly="True" AcceptsReturn="True" AcceptsTab="True"
@@ -602,6 +606,7 @@
                         </DockPanel>
                     </Border>
                     <TextBox x:Name="HistoryTextBox" Text="{Binding History.Text, Mode=OneWay}"
+                             Height="Auto" MinHeight="0"
                              BorderThickness="0" FontFamily="Consolas" FontSize="12"
                              Background="{DynamicResource SurfaceBrush}"
                              IsReadOnly="True" AcceptsReturn="True" AcceptsTab="True"

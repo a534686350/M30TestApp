@@ -1519,7 +1519,9 @@ public sealed class RunSetupViewModel : ViewModelBase
             ini.Set("Slots", "DmmCollectResistance", DmmCollectResistance.ToString());
             ini.Set("Slots", "AutoTestMode", UseDmmAutoTest ? "Dmm" : "Board");
             ini.Set("Report", "DeviceName", (ReportDevice ?? "").Trim());
-            ini.Set("Report", "WaferNo", (ReportWaferNo ?? "").Trim());
+            // 2026-12-14：运行设置窗口里的「晶圆编号」输入已删除，报表文件名与 C 列
+            // 一律按工位表序列号（批次号-工位编号）推导，这里把旧值清掉免得误导。
+            ini.Set("Report", "WaferNo", "");
             ini.Set("Report", "Model", (ReportModel ?? "").Trim());
             ini.Set("Report", "Template", TemplatePerformanceExporter.TemplateModeKey(SelectedTemplateMode));
             if (_isLongTermStabilityMode)

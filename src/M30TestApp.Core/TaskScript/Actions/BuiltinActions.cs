@@ -531,6 +531,9 @@ public sealed class RunPerformanceTestAction : IAction
 
             await ReadOvenTempForAllSlots(ctx, tp, ct);
             TestCheckpoint.Save(ctx, ti + 1, 0, leakDone);
+
+            // 每个温度点跑完立刻覆盖写一份报表：中途断电也留得住已完成温度点的数据
+            SaveCheckpoint(ctx);
         }
 
         AppLog.Info("Run", "完成采集");
@@ -1556,12 +1559,65 @@ public sealed class RunPerformanceTestAction : IAction
             _ => value
         };
 
-    public static void SaveMatrix(TaskContext ctx)
+    /// <summary>
+    /// 本轮测试实际写出的报表文件全路径（上一次 <see cref="SaveMatrix"/> 的结果）。
+    /// 完成弹窗 / 界面提示用它告诉现场「文件到底存哪了」—— 以前只显示数据目录，
+    /// 现场在目录里翻不到文件就以为「数据没保存」。
+    /// </summary>
+    public static string? LastSavedPath { get; internal set; }
+
+    public static void SaveMatrix(TaskContext ctx) => SaveMatrix(ctx, final: true);
+
+    /// <summary>
+    /// <paramref name="final"/> = false 表示这是测试过程中的增量保存（每个温度点一次）：
+    /// 只覆盖写主报表，不生成旧版兼容 CSV —— 那份是按时间戳命名的，每个温度点写一份会堆一堆文件。
+    /// </summary>
+    public static void SaveMatrix(TaskContext ctx, bool final)
     {
-        SaveMatrixWithCurrentLayout(ctx);
+        LastSavedPath = null;   // 每次保存先清空，失败时不会残留上一次的路径
+        SaveMatrixWithCurrentLayout(ctx, final);
+
+        // 标记本轮已保存：界面在正常结束时据此判断还要不要兜底再存一次
+        // （脚本里已经有保存步骤，重复保存会在数据目录里多出一份重复报表）。
+        ctx.MatrixSaved = true;
     }
 
-    private static void SaveMatrixWithCurrentLayout(TaskContext ctx)
+    /// <summary>
+    /// 测试进行中按温度点增量落盘（2026-12-14 现场要求）。
+    ///
+    /// 每个温度点跑完就把当前矩阵覆盖写到**同一个文件**上 —— 中途断电 / 死机时，
+    /// 数据目录里始终有一份到最近温度点为止的完整报表，不用整轮重跑。
+    /// 路径在第一次保存时定下来（<see cref="TaskContext.SaveTargetPath"/>），
+    /// 后面每次覆盖它，所以不会生成一堆文件。
+    ///
+    /// 保存失败只告警、不中断测试（文件可能正在 Excel 里打开）。
+    /// </summary>
+    public static void SaveCheckpoint(TaskContext ctx)
+    {
+        try
+        {
+            SaveMatrix(ctx, final: false);
+            AppLog.Info("Save", $"温度点完成，已增量保存：{LastSavedPath}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Save", $"中途保存失败（继续测试）：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 数据分类目录（2026-12-14 老板要求）：data\自动测试-电路板 / 自动测试-万用表 /
+    /// 长期测试 / 正面爆破，全部在程序数据目录下，桌面不生成任何文件。
+    /// </summary>
+    private static string ResolveCategory(TaskContext ctx)
+    {
+        var script = ctx.Plan.TaskScript ?? "";
+        if (script.Contains("DmmAutoTest", StringComparison.OrdinalIgnoreCase)) return "自动测试-万用表";
+        if (script.Contains("LongTerm", StringComparison.OrdinalIgnoreCase)) return "长期测试";
+        return "自动测试-电路板";
+    }
+
+    private static void SaveMatrixWithCurrentLayout(TaskContext ctx, bool final)
     {
         var sensor = string.IsNullOrWhiteSpace(ctx.Plan.SensorType) ? ctx.Plan.Name : ctx.Plan.SensorType;
         var safeSensor = SafePath(sensor);
@@ -1569,78 +1625,72 @@ public sealed class RunPerformanceTestAction : IAction
         var dateStr = now.ToString("yyyyMMdd");
         var timeStr = now.ToString("HHmmss");
 
-        // 现场要求（2026-12-09 修订）：报表**只留一份**，写在 Data 目录里，桌面不再另存副本。
-        // 命名 = 录入的编号 + 时间（「编号 yyyyMMdd HHmmss.xlsx」）：
-        //   同一块板复测不会互相覆盖，按编号前缀排序也好找。
-        // 没填编号时仍用「型号/型号-时间」目录 + 型号命名（保持原行为）。
+        // 报表只留一份，写在 data 下的分类目录里（桌面不再另存副本）。
+        var batchDir = Path.Combine(AppPaths.DataDir, ResolveCategory(ctx));
+        Directory.CreateDirectory(batchDir);
+
         var waferNo = TemplatePerformanceExporter.ResolveWaferNo(ctx);
         var useWaferName = !string.IsNullOrWhiteSpace(waferNo);
-
-        string batchDir;
-        string waferFileName = "";
-        var seq = 1;
-        if (useWaferName)
-        {
-            Directory.CreateDirectory(AppPaths.DataDir);
-            batchDir = AppPaths.DataDir;
-            waferFileName = $"{SafePath(waferNo)} {dateStr} {timeStr}.xlsx";
-        }
-        else
-        {
-            var sensorDir = Path.Combine(AppPaths.DataDir, safeSensor);
-            Directory.CreateDirectory(sensorDir);
-
-            var existing = Directory.GetDirectories(sensorDir, $"{safeSensor}-{now:yyMMdd}*");
-            seq = existing.Length + 1;
-            var batchNameBase = $"{safeSensor}-{now:yyMMddHH_mm}";
-            var batchName = batchNameBase;
-            var duplicate = 2;
-            while (Directory.Exists(Path.Combine(sensorDir, batchName)))
-                batchName = $"{batchNameBase}-{duplicate++:D2}";
-            batchDir = Path.Combine(sensorDir, batchName);
-            Directory.CreateDirectory(batchDir);
-        }
 
         var serialMap = ctx.Slots.Entries.ToDictionary(s => s.Slot, s => s.SerialNo);
 
         // 报表模板由运行设置窗口「生成模板」决定：
         //   Auto  = 自动测试模板，沿用现场既有的全性能.xlsx，同时写一份旧版兼容 CSV（同目录）；
         //   Wafer = 晶圆测试模板，用「生成的数据格式」下的样例产出报表。
-        // 两种都只写 Data 目录一份，桌面不再生成任何副本。
         var templateMode = TemplatePerformanceExporter.ResolveTemplateMode(ctx.Settings);
         var waferMode = templateMode == ReportTemplateMode.Wafer;
+        var legacy = LegacyCsvExporter.IsLegacyProfile(ctx.Plan);
 
-        if (LegacyCsvExporter.IsLegacyProfile(ctx.Plan))
+        // 同一轮测试复用同一个文件名：每个温度点都要落一次盘，路径一变就会生成一堆文件。
+        var target = ctx.SaveTargetPath;
+        if (string.IsNullOrWhiteSpace(target) ||
+            !string.Equals(Path.GetDirectoryName(target), batchDir, StringComparison.OrdinalIgnoreCase))
         {
-            // 现场报表命名与样例一致：日期 时间-序号 型号(性能测试).xlsx，
-            // 型号优先取运行设置窗口录入的报表型号，留空回落方案型号（去掉 M30- 前缀）。
-            // 填了编号则用「编号 日期 时间」命名（见上方 useWaferName）。
-            var templateXlsxName = useWaferName
-                ? waferFileName
-                : $"{dateStr} {timeStr}-{seq:D2} {TemplatePerformanceExporter.ResolveModelName(ctx)}(性能测试).xlsx";
-            var templateXlsx = Path.Combine(batchDir, templateXlsxName);
-            try
+            // 命名规则保持原样：
+            //   填了编号 → 「编号 日期 时间.xlsx」
+            //   没填编号 → 「日期 时间-序号 型号(性能测试).xlsx」
+            var seq = 1;
+            string BuildName(int n)
             {
-                TemplatePerformanceExporter.Export(ctx, templateXlsx,
-                    TemplatePerformanceExporter.ResolveTemplatePath(templateMode));
-                AppLog.Info("Save", $"性能测试报表保存到 {templateXlsx}");
+                if (useWaferName) return $"{SafePath(waferNo)} {dateStr} {timeStr}.xlsx";
+                var model = legacy ? TemplatePerformanceExporter.ResolveModelName(ctx) : safeSensor;
+                return $"{dateStr} {timeStr}-{n:D2} {model}(性能测试).xlsx";
             }
-            catch (Exception ex)
+            while (seq < 100 && File.Exists(Path.Combine(batchDir, BuildName(seq)))) seq++;
+            target = Path.Combine(batchDir, BuildName(seq));
+            ctx.SaveTargetPath = target;
+        }
+
+        if (legacy)
+        {
+            var templatePath = TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
+            var written = TryWrite(target, path =>
             {
-                // 保留旧导出作为兜底，避免现场没有随程序部署模板时丢失数据。
-                AppLog.Warn("Save", $"性能测试报表导出失败，改用通用 XLSX：{ex.Message}");
-                ctx.Matrix.ExportXlsx(templateXlsx, ctx.Columns, serialMap);
-                AppLog.Info("Save", $"通用 XLSX 数据保存到 {templateXlsx}");
-            }
+                try
+                {
+                    TemplatePerformanceExporter.Export(ctx, path, templatePath);
+                }
+                catch (Exception ex) when (ex is not IOException)
+                {
+                    // 保留旧导出作为兜底，避免现场没有随程序部署模板时丢失数据。
+                    AppLog.Warn("Save", $"性能测试报表导出失败，改用通用 XLSX：{ex.Message}");
+                    ctx.Matrix.ExportXlsx(path, ctx.Columns, serialMap);
+                }
+            });
+            if (written is null) throw new IOException($"无法写入报表：{target}");
+            ctx.SaveTargetPath = written;
+            LastSavedPath = written;
+            AppLog.Info("Save", $"性能测试报表保存到 {written}");
 
             // 晶圆编号命名 / 晶圆模板：报表就这一份，不再写兼容 CSV。
-            if (useWaferName || waferMode)
-                return;
+            if (useWaferName || waferMode) return;
+
+            // 增量保存不写兼容 CSV（那份按时间戳命名，每个温度点一份会堆一堆文件）
+            if (!final) return;
 
             try
             {
-                var csvName = $"{dateStr} {timeStr}-{seq:D2} {safeSensor}(性能测试).csv";
-                var csv = Path.Combine(batchDir, csvName);
+                var csv = Path.ChangeExtension(written, ".csv");
                 ctx.Matrix.ExportCsv(csv, ctx.Columns, serialMap);
                 AppLog.Info("Save", $"兼容 CSV 数据保存到 {csv}");
                 LegacyCsvExporter.Export(ctx, batchDir);
@@ -1652,12 +1702,41 @@ public sealed class RunPerformanceTestAction : IAction
             return;
         }
 
-        var xlsxName = useWaferName
-            ? waferFileName
-            : $"{dateStr} {timeStr}-{seq:D2} {safeSensor}(性能测试).xlsx";
-        var xlsx = Path.Combine(batchDir, xlsxName);
-        ctx.Matrix.ExportXlsx(xlsx, ctx.Columns, serialMap);
-        AppLog.Info("Save", $"数据保存到 {xlsx}");
+        var saved = TryWrite(target, path => ctx.Matrix.ExportXlsx(path, ctx.Columns, serialMap));
+        if (saved is null) throw new IOException($"无法写入报表：{target}");
+        ctx.SaveTargetPath = saved;
+        LastSavedPath = saved;
+        AppLog.Info("Save", $"数据保存到 {saved}");
+    }
+
+    /// <summary>
+    /// 写文件，遇到「文件被占用」（现场常把报表开着看）时自动换一个带 ~n 后缀的名字重试。
+    /// 返回实际写成功的路径；全部失败返回 null。
+    /// </summary>
+    private static string? TryWrite(string path, Action<string> write, int attempts = 3)
+    {
+        for (var i = 0; i < attempts; i++)
+        {
+            var candidate = i == 0 ? path : SuffixPath(path, i + 1);
+            try
+            {
+                write(candidate);
+                return candidate;
+            }
+            catch (IOException ex)
+            {
+                AppLog.Warn("Save", $"写入 {Path.GetFileName(candidate)} 被占用，换名重试：{ex.Message}");
+            }
+        }
+        return null;
+    }
+
+    private static string SuffixPath(string path, int n)
+    {
+        var dir = Path.GetDirectoryName(path) ?? "";
+        var name = Path.GetFileNameWithoutExtension(path);
+        var ext = Path.GetExtension(path);
+        return Path.Combine(dir, $"{name}~{n}{ext}");
     }
 
     private static string SafePath(string text)
@@ -1785,6 +1864,9 @@ public sealed class RunDmmAutoTestAction : IAction
                 }
 
                 await RunPerformanceTestAction.ReadOvenTempForAllSlots(ctx, tp, ct);
+
+                // 每个温度点跑完立刻覆盖写一份报表：中途断电也留得住已完成温度点的数据
+                RunPerformanceTestAction.SaveCheckpoint(ctx);
             }
         }
         finally

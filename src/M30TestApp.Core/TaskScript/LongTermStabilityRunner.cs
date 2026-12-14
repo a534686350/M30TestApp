@@ -69,6 +69,17 @@ public static class LongTermStabilityRunner
             }
 
             await ReadOvenTempOnceAsync(ctx, tp, ct);
+
+            // 每个温度点跑完立刻覆盖写一份（xlsx + csv）：中途断电也留得住已完成温度点的数据
+            try
+            {
+                SaveData(ctx);
+                AppLog.Info("Save", $"温度点 {tp.Name} 完成，已增量保存");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Save", $"温度点 {tp.Name} 中途保存失败（继续测试）：{ex.Message}");
+            }
         }
 
         AppLog.Info("Run", $"长期稳定性：{measureLabel}采集完成");
@@ -97,12 +108,31 @@ public static class LongTermStabilityRunner
 
     public static void SaveData(TaskContext ctx)
     {
-        var dir = Path.Combine(AppPaths.DataDir, "\u957F\u671F\u7A33\u5B9A\u6027");
+        // 分类目录（2026-12-14）：data\长期测试，与自动测试-电路板 / 自动测试-万用表 并列
+        var dir = Path.Combine(AppPaths.DataDir, "长期测试");
         Directory.CreateDirectory(dir);
 
         var sensor = string.IsNullOrWhiteSpace(ctx.Plan.SensorType) ? ctx.Plan.Name : ctx.Plan.SensorType;
         var safeSensor = SafePath(sensor);
-        var fileBase = $"{safeSensor}_{DateTime.Now:yyyyMMdd_HHmmss}";
+
+        // 同一轮复用同一个文件名：每个温度点都要覆盖写一次，路径一变就会生成一堆文件
+        var fileBase = "";
+        var target = ctx.SaveTargetPath;
+        if (!string.IsNullOrWhiteSpace(target) &&
+            string.Equals(Path.GetDirectoryName(target), dir, StringComparison.OrdinalIgnoreCase))
+        {
+            fileBase = Path.GetFileNameWithoutExtension(target);
+        }
+        if (string.IsNullOrWhiteSpace(fileBase))
+        {
+            // 2026-12-14：文件名统一按工位表命名（批次号-工位编号），
+            // 工位表还没生成序列号时退回型号名，保证永远有个能认出来的名字。
+            var batch = TemplatePerformanceExporter.ResolveWaferNo(ctx);
+            var prefix = string.IsNullOrWhiteSpace(batch) ? safeSensor : SafePath(batch);
+            fileBase = $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            ctx.SaveTargetPath = Path.Combine(dir, fileBase + ".xlsx");
+        }
+
         var xlsx = Path.Combine(dir, fileBase + ".xlsx");
         var csv = Path.Combine(dir, fileBase + ".csv");
         var serialMap = ctx.Slots.Entries.ToDictionary(s => s.Slot, s => s.SerialNo);
@@ -111,6 +141,11 @@ public static class LongTermStabilityRunner
         LongTermStabilityExporter.Export(ctx.Matrix, ctx.Plan, xlsx, serialMap, ctx.LongTermMeasureMode);
         ctx.Matrix.ExportCsv(csv, ctx.Columns, serialMap, headerMap);
         AppLog.Info("Save", $"Long-term stability data saved: {xlsx}");
+
+        // 长期稳定性有自己的保存格式（xlsx + csv 两份），标记本轮已保存，
+        // 界面结束时不再走性能测试那套兜底保存（否则数据目录会多出一份性能测试报表）。
+        ctx.MatrixSaved = true;
+        RunPerformanceTestAction.LastSavedPath = xlsx;
     }
 
     private static async Task InitDevicesAsync(TaskContext ctx, CancellationToken ct)

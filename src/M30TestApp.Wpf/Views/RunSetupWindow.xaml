@@ -209,80 +209,23 @@
                         </Grid>
                     </Border>
 
-                    <!-- 详情区 -->
-                    <Grid Grid.Row="1" Margin="0,10,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="280"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <Border Style="{StaticResource Card}">
-                            <!-- 左栏内容比可视区高（型号/压力单位/测试设备/生成模板/晶圆编号/报表型号/说明），
-                                 必须套 ScrollViewer，否则窗口不够高时下面的项直接被裁掉且拖不动。 -->
-                            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          Padding="0,0,6,0">
-                                <StackPanel>
-                                    <TextBlock Text="基础信息" FontWeight="SemiBold"
-                                               FontSize="{StaticResource FontSizeTitle}" Margin="0,0,0,12"/>
-
-                                    <!-- 传感器型号已并入顶部「方案」下拉，这里不再重复显示一个「型号」框
-                                         （原来选完方案下面又冒出个「型号 demo」，现场以为没合并成功）。 -->
-                                    <TextBlock Text="压力单位" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,2"/>
-                                    <TextBox Text="{Binding PlanPressureUnit, Mode=OneWay}" IsReadOnly="True"/>
-
-                                    <TextBlock Text="默认压力类型" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
-                                    <TextBox Text="{Binding PlanDefaultPressureType, Mode=OneWay}" IsReadOnly="True"/>
-
-                                    <TextBlock Text="测试设备（报表 AO 列，开测前选择）" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="＋" Width="26" Margin="4,0,0,0"
-                                                Style="{StaticResource GhostButton}" Padding="0"
-                                                ToolTip="把输入框里的型号加进下拉候选（本次运行有效）"
-                                                Click="OnAddReportDevice"/>
-                                        <ComboBox IsEditable="True"
-                                                  ItemsSource="{Binding ReportDeviceOptions}"
-                                                  SelectedItem="{Binding ReportDevice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Text="{Binding ReportDevice, UpdateSourceTrigger=PropertyChanged}"
-                                                  ToolTip="候选来自往期报表 AO 列；没有的型号直接输入即可，本轮测试即时生效。留空则用 Setting.ini 中 [Device.Pressure] Model"/>
-                                    </DockPanel>
-
-                                    <TextBlock Text="生成模板" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
-                                    <ComboBox ItemsSource="{Binding ReportTemplateOptions}"
-                                              SelectedItem="{Binding SelectedReportTemplate}"
-                                              ToolTip="自动测试模板 = 沿用全性能.xlsx，同目录再写一份旧版兼容 CSV；晶圆测试模板 = 用「生成的数据格式」下的现场样例生成。两种都只写数据目录，桌面不生成副本"/>
-                                    <TextBlock Text="{Binding ReportTemplateHint}" Foreground="{DynamicResource AccentBrush}"
-                                               FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
-
-                                    <TextBlock Text="晶圆编号（报表 C 列 + 文件名）" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,2"/>
-                                    <TextBox Text="{Binding ReportWaferNo, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="报表 C 列与文件名都用这个编号；留空 = 自动取序列号去掉末段工位序号，例如 142426-08-01 → 142426-08"/>
-                                    <TextBlock Text="{Binding ReportWaferNoHint}" Foreground="{DynamicResource AccentBrush}"
-                                               FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
-
-                                    <TextBlock Text="说明" Foreground="{DynamicResource MutedBrush}" Margin="0,16,0,4"/>
-                                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="11.5">
-                                        本对话框只在本次启动测试时生效。指定方案 + 重新生成工位表后点击 Apply，
-                                        主程序会用新配置开始流水线，不会写回 setting 文件。
-                                    </TextBlock>
-                                </StackPanel>
+                    <!-- 详情区（2026-12-14 老板要求：去掉「基础信息」整块 ——
+                         压力单位/默认压力类型/测试设备/生成模板/晶圆编号都不在开测前问了，
+                         一律按方案与工位表已保存的值走；文件名按工位表批次号 + 工位编号命名）。
+                         现在只剩 TaskScript 预览，占满整行。 -->
+                    <Border Grid.Row="1" Margin="0,10,0,0" Style="{StaticResource Card}" Padding="0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBgBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,6">
+                                <TextBlock Text="TaskScript 预览" FontWeight="SemiBold"/>
+                            </Border>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                                <TextBlock Text="{Binding PlanTaskPreview}"
+                                           FontFamily="Consolas" FontSize="12"
+                                           TextWrapping="NoWrap"/>
                             </ScrollViewer>
-                        </Border>
-
-                        <Border Style="{StaticResource Card}" Grid.Column="1" Margin="10,0,0,0" Padding="0">
-                            <DockPanel>
-                                <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBgBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,6">
-                                    <TextBlock Text="TaskScript 预览" FontWeight="SemiBold"/>
-                                </Border>
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
-                                    <TextBlock Text="{Binding PlanTaskPreview}"
-                                               FontFamily="Consolas" FontSize="12"
-                                               TextWrapping="NoWrap"/>
-                                </ScrollViewer>
-                            </DockPanel>
-                        </Border>
-                    </Grid>
+                        </DockPanel>
+                    </Border>
                 </Grid>
             </TabItem>
             <!-- 工位页签已移除：工位统一在侧边栏「工位表」配置，运行时直接使用。 -->

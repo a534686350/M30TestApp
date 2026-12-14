@@ -336,6 +336,16 @@
                                 </StackPanel>
                             </RadioButton>
 
+                            <!-- 正面爆破测试（2026-12-14）：连续采压力 + 973 输出，抓样件压爆的拐点 -->
+                            <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowBurstTestCommand}"
+                                         IsChecked="{Binding IsTabBurst, Mode=OneWay}"
+                                         ToolTip="正面爆破测试：手动开始后连续采压力与输出，直到手动停止">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE9D2;" Style="{StaticResource NavIcon}"/>
+                                    <TextBlock Text="正面爆破" Style="{StaticResource NavLabel}"/>
+                                </StackPanel>
+                            </RadioButton>
+
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowManualCommand}"
                                          IsChecked="{Binding IsTabManual, Mode=OneWay}"
                                          ToolTip="手动调试：设备点动与单次读数">

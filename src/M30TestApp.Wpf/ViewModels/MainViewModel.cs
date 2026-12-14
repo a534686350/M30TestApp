@@ -26,6 +26,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public TestRunViewModel LongTermStability { get; }
     public ManualViewModel Manual { get; }
     public QuickTestViewModel QuickTest { get; }
+    /// <summary>正面爆破测试（2026-12-14）：连续采压力 + 输出，抓爆破拐点。</summary>
+    public BurstTestViewModel Burst { get; }
     public ConfigViewModel Config { get; }
     public LogViewModel Log { get; }
     public SettingsViewModel Settings { get; }
@@ -37,11 +39,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public StationReporter Reporter { get; }
 
     /// <summary>
-    /// 是否有测试任务正在运行（自动/长期/快速）。运行中锁定主界面所有导航与配置修改，
+    /// 是否有测试任务正在运行（自动/长期/快速/爆破）。运行中锁定主界面所有导航与配置修改，
     /// 防止操作员切到手动调试或改配置，导致硬件被两套流程同时占用。
     /// </summary>
     public bool IsTaskRunning =>
-        TestRun.IsRunning || LongTermStability.IsRunning || QuickTest.IsRunning;
+        TestRun.IsRunning || LongTermStability.IsRunning || QuickTest.IsRunning || Burst.IsRunning;
 
     /// <summary>任务独立窗口是否打开（一次只能一个）。</summary>
     public bool IsTaskWindowOpen => Views.TaskWindow.IsOpen;
@@ -89,17 +91,29 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         "LongTerm" => LongTermStability,
         "Quick" => QuickTest,
+        "Burst" => Burst,
         _ => TestRun,
     };
 
     private TestRunViewModel ActiveRunVm => TestMode == "LongTerm" ? LongTermStability : TestRun;
 
-    public string CurrentRunStatus => TestMode == "Quick" ? QuickTest.Status : ActiveRunVm.Status;
-    public string CurrentRunStep => TestMode == "Quick" ? QuickTest.Status : ActiveRunVm.CurrentStep;
+    public string CurrentRunStatus => TestMode switch
+    {
+        "Quick" => QuickTest.Status,
+        "Burst" => Burst.Status,
+        _ => ActiveRunVm.Status,
+    };
+    public string CurrentRunStep => TestMode switch
+    {
+        "Quick" => QuickTest.Status,
+        "Burst" => Burst.Status,
+        _ => ActiveRunVm.CurrentStep,
+    };
     public string CurrentRunModeTitle => TestMode switch
     {
         "LongTerm" => "长期稳定性测试",
         "Quick" => "快速测试",
+        "Burst" => "正面爆破测试",
         _ => "自动测试",
     };
 
@@ -111,6 +125,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public RelayCommand StopSelectedRunCommand { get; }
     public RelayCommand ShowManualCommand   { get; }
     public RelayCommand ShowQuickTestCommand { get; }
+    public RelayCommand ShowBurstTestCommand { get; }
     public RelayCommand ShowConfigCommand   { get; }
     public RelayCommand ShowConfigPlanCommand { get; }
     public RelayCommand ShowConfigSlotsCommand { get; }
@@ -179,7 +194,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     /// 光看它分不出当前是哪一个测试页。
     /// </summary>
     public string SelectedTabKey => SelectedNavKey == "Test"
-        ? TestMode switch { "LongTerm" => "LongTerm", "Quick" => "Quick", _ => "Auto" }
+        ? TestMode switch { "LongTerm" => "LongTerm", "Quick" => "Quick", "Burst" => "Burst", _ => "Auto" }
         : SelectedNavKey;
 
     // 页签选中态用 6 个显式 bool，而不是「SelectedTabKey + ConverterParameter」转换器。
@@ -188,6 +203,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsTabAuto => SelectedTabKey == "Auto";
     public bool IsTabLongTerm => SelectedTabKey == "LongTerm";
     public bool IsTabQuick => SelectedTabKey == "Quick";
+    public bool IsTabBurst => SelectedTabKey == "Burst";
     public bool IsTabManual => SelectedNavKey == "Manual";
     public bool IsTabSlots => SelectedNavKey == "Slots";
     public bool IsTabLog => SelectedNavKey == "Log";
@@ -207,6 +223,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsTabAuto));
         OnPropertyChanged(nameof(IsTabLongTerm));
         OnPropertyChanged(nameof(IsTabQuick));
+        OnPropertyChanged(nameof(IsTabBurst));
         OnPropertyChanged(nameof(IsTabManual));
         OnPropertyChanged(nameof(IsTabSlots));
         OnPropertyChanged(nameof(IsTabLog));
@@ -261,6 +278,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         LongTermStability = new TestRunViewModel(session, isLongTermStabilityMode: true);
         Manual = new ManualViewModel(session, ovenStatus, dacStatus);
         QuickTest = new QuickTestViewModel(session);
+        Burst = new BurstTestViewModel(session);
         // 设备配置编辑器只创建一份，配置页与偏好设置页共用 —— 两页各 new 一个的话，
         // 在设置页改了地址，配置页的表格还是旧值。
         var deviceConfig = new DeviceConfigSet();
@@ -297,6 +315,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         TestRun.PropertyChanged += OnRunPagePropertyChanged;
         LongTermStability.PropertyChanged += OnRunPagePropertyChanged;
         QuickTest.PropertyChanged += OnQuickTestPropertyChanged;
+        Burst.PropertyChanged += OnBurstTestPropertyChanged;
 
         // 命令条的开始/停止按当前测试类型分发：自动测试 / 长期稳定性走 TestRunViewModel，
         // 快速测试走 QuickTestViewModel（它页内也自带开始/停止按钮）。
@@ -323,6 +342,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             TestMode = "Quick";
             OpenTaskWindow("Quick", "快速测试", QuickTest);
+        }, _ => !IsTaskRunning);
+        ShowBurstTestCommand = new RelayCommand(_ =>
+        {
+            TestMode = "Burst";
+            OpenTaskWindow("Burst", "正面爆破测试", Burst);
         }, _ => !IsTaskRunning);
         ShowManualCommand   = new RelayCommand(_ => OpenTaskWindow("Manual", "手动调试", Manual),
             _ => !IsTaskRunning);
@@ -518,6 +542,17 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             NotifyRunLockChanged();
     }
 
+    private void OnBurstTestPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(BurstTestViewModel.Status))
+        {
+            OnPropertyChanged(nameof(CurrentRunStatus));
+            OnPropertyChanged(nameof(CurrentRunStep));
+        }
+        if (e.PropertyName == nameof(BurstTestViewModel.IsRunning))
+            NotifyRunLockChanged();
+    }
+
     /// <summary>运行态变化：主界面所有导航/配置入口立刻失效（CanExecute 重算）。</summary>
     private void NotifyRunLockChanged()
     {
@@ -526,6 +561,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         ShowTestRunCommand.RaiseCanExecuteChanged();
         ShowLongTermStabilityCommand.RaiseCanExecuteChanged();
         ShowQuickTestCommand.RaiseCanExecuteChanged();
+        ShowBurstTestCommand.RaiseCanExecuteChanged();
         ShowManualCommand.RaiseCanExecuteChanged();
         ShowSlotsCommand.RaiseCanExecuteChanged();
         ShowLogCommand.RaiseCanExecuteChanged();
@@ -585,12 +621,24 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     }
 
     // ─── 「测试」页：按 TestMode 分发的启动 / 停止 ──────────────────────────
-    private bool CanStartActiveTest() => SelectedNavKey == "Test"
-        && (TestMode == "Quick" ? QuickTest.StartCommand.CanExecute(null) : ActiveRunVm.RunCommand.CanExecute(null));
+    private bool CanStartActiveTest() => SelectedNavKey == "Test" && TestMode switch
+    {
+        "Quick" => QuickTest.StartCommand.CanExecute(null),
+        "Burst" => Burst.StartCommand.CanExecute(null),
+        _ => ActiveRunVm.RunCommand.CanExecute(null),
+    };
 
     private void StartActiveTest()
     {
         if (SelectedNavKey != "Test") return;
+
+        // 爆破测试只用到压力控制器 + 973，不经过整机预检（预检会去连电路板/烘箱，
+        // 爆破台位通常没接那些设备，一预检就过不去）。设备连不上会在采集日志里直说。
+        if (TestMode == "Burst")
+        {
+            if (Burst.StartCommand.CanExecute(null)) Burst.StartCommand.Execute(null);
+            return;
+        }
 
         // 设备连通性预检：
         //   快速测试不经过「选择运行方案」窗口，预检只能在这里做；
@@ -630,8 +678,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private bool CanStopActiveTest() => SelectedNavKey == "Test"
-        && (TestMode == "Quick" ? QuickTest.StopCommand.CanExecute(null) : ActiveRunVm.CancelCommand.CanExecute(null));
+    private bool CanStopActiveTest() => SelectedNavKey == "Test" && TestMode switch
+    {
+        "Quick" => QuickTest.StopCommand.CanExecute(null),
+        "Burst" => Burst.StopCommand.CanExecute(null),
+        _ => ActiveRunVm.CancelCommand.CanExecute(null),
+    };
 
     private void StopActiveTest()
     {
@@ -639,6 +691,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         if (TestMode == "Quick")
         {
             if (QuickTest.StopCommand.CanExecute(null)) QuickTest.StopCommand.Execute(null);
+            return;
+        }
+        if (TestMode == "Burst")
+        {
+            if (Burst.StopCommand.CanExecute(null)) Burst.StopCommand.Execute(null);
             return;
         }
 
@@ -662,10 +719,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         TestRun.PropertyChanged -= OnRunPagePropertyChanged;
         LongTermStability.PropertyChanged -= OnRunPagePropertyChanged;
         QuickTest.PropertyChanged -= OnQuickTestPropertyChanged;
+        Burst.PropertyChanged -= OnBurstTestPropertyChanged;
         TestRun.Dispose();
         LongTermStability.Dispose();
         Manual.Dispose();
         QuickTest.Dispose();
+        Burst.Dispose();
         Log.Dispose();
         foreach (var device in Devices)
             device.Dispose();
@@ -686,6 +745,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             "LongTerm" => "长期稳定性",
             "Quick" => "快速测试",
+            "Burst" => "正面爆破",
             _ => "自动测试",
         };
 
@@ -693,6 +753,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             state = QuickTest.IsRunning ? "running" : "idle";
             step = QuickTest.Status ?? "";
+        }
+        else if (TestMode == "Burst")
+        {
+            state = Burst.IsRunning ? "running" : "idle";
+            step = Burst.Status ?? "";
+            elapsed = Burst.ElapsedText ?? "";
         }
         else
         {
@@ -732,7 +798,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private IReadOnlyList<StationSlotInfo>? BuildStationSlots()
     {
-        var run = TestMode == "Quick" ? null : ActiveRunVm;
+        var run = TestMode is "Quick" or "Burst" ? null : ActiveRunVm;
 
         if (run is not null && run.Rows.Count > 0)
         {

@@ -473,6 +473,55 @@ public partial class App : Application
             ShotAndExit(setupWin, planTab ? "shot-run-setup-plan.png" : "shot-run-setup.png");
         }
 
+        // 爆破测试自检钩子：--test-burst=<秒>
+        // 无硬件也能验「开始 → 连续采样 → 停止 → 落 CSV」整条链路（SIM 模式下跑）：
+        // 打印保存文件名，产物在 data 目录。和 --test-sheet-edit 同一性质的自检入口。
+        var burstArg = e.Args.FirstOrDefault(a => a.StartsWith("--test-burst=", StringComparison.OrdinalIgnoreCase));
+        if (burstArg is not null)
+        {
+            var seconds = 3.0;
+            double.TryParse(burstArg["--test-burst=".Length..], out seconds);
+            if (seconds <= 0) seconds = 3;
+
+            win.Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                try
+                {
+                    mainVm.ShowBurstTestCommand.Execute(null);   // 开任务窗（主窗会被隐藏）
+                    await Task.Delay(600);
+                    mainVm.Burst.SerialNo = "SELFTEST";
+                    mainVm.Burst.SampleHzText = "5";
+                    if (mainVm.Burst.StartCommand.CanExecute(null))
+                        mainVm.Burst.StartCommand.Execute(null);
+
+                    await Task.Delay(TimeSpan.FromSeconds(seconds * 0.7));
+
+                    // 采集途中截一张，验曲线是否真的画出来了
+                    var task = Application.Current.Windows.OfType<Views.TaskWindow>().FirstOrDefault();
+                    if (task is not null)
+                        CaptureWindow(task, Path.Combine(AppPaths.BaseDir, "shot-burst-live.png"));
+
+                    await Task.Delay(TimeSpan.FromSeconds(seconds * 0.3));
+
+                    if (mainVm.Burst.StopCommand.CanExecute(null))
+                        mainVm.Burst.StopCommand.Execute(null);
+                    await Task.Delay(1500);
+
+                    Console.WriteLine($"BURST-TEST: samples={mainVm.Burst.SampleCount} " +
+                                      $"maxP={mainVm.Burst.MaxPressureText} maxU={mainVm.Burst.MaxOutputText} " +
+                                      $"saved={mainVm.Burst.SavedText}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("BURST-TEST ERROR: " + ex.Message);
+                }
+                finally
+                {
+                    Shutdown();
+                }
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
         // 通用页面截图钩子：--shot-view=<key>
         // 快速测试 / 手动调试 / 日志这几页一直没有专属的 --shot-*，改版后没法自检，
         // 这里补一个按页面 key 切过去再截的通用入口。
@@ -493,6 +542,7 @@ public partial class App : Application
                 switch (viewKey)
                 {
                     case "quick":    mainVm.ShowQuickTestCommand.Execute(null); break;
+                    case "burst":    mainVm.ShowBurstTestCommand.Execute(null); break;
                     case "manual":   mainVm.ShowManualCommand.Execute(null); break;
                     case "log":      mainVm.ShowLogCommand.Execute(null); break;
                     case "slots":    mainVm.ShowSlotsCommand.Execute(null); break;
@@ -504,7 +554,7 @@ public partial class App : Application
             }), System.Windows.Threading.DispatcherPriority.Loaded);
 
             // 任务类页面现在开独立窗口，截图要指向任务窗而非主窗
-            if (viewKey is "quick" or "manual" or "auto" or "longterm")
+            if (viewKey is "quick" or "manual" or "auto" or "longterm" or "burst")
             {
                 var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
                 timer.Tick += (_, _) =>

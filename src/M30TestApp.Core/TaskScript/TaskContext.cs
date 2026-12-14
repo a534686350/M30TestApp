@@ -58,6 +58,21 @@ public sealed class TaskContext
     /// </summary>
     public int ProgressDone { get; set; }
     public int ProgressTotal { get; set; }
+
+    /// <summary>
+    /// 本轮是否已经落过盘（<c>RunPerformanceTestAction.SaveMatrix</c> 成功后置 true）。
+    ///
+    /// 界面在正常结束时也要兜底保存一次 —— 但脚本里本来就有保存步骤，不加这个标记
+    /// 会在数据目录里多出一份重复报表。取消 / 异常路径不看这个标记（半截数据也要存）。
+    /// </summary>
+    public bool MatrixSaved { get; set; }
+
+    /// <summary>
+    /// 本轮报表的目标文件全路径。第一次保存时定下来，之后每个温度点都覆盖写它 ——
+    /// 这样既能「中途断电也有一份到最近温度点为止的数据」，又不会生成一堆重复文件。
+    /// 每轮测试开始时清空。
+    /// </summary>
+    public string? SaveTargetPath { get; set; }
     /// <summary>When true, skip the leak check phase.</summary>
     public bool SkipLeakCheck { get; set; }
 

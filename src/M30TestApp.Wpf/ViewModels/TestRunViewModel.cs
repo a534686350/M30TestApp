@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -648,16 +649,30 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
 
     private void QueueLogLine(string line) => Log.Post(line);
 
-    private async Task ShutdownGracefullyAsync(bool saveData)
+    private async Task ShutdownGracefullyAsync(bool saveData, bool force = false)
     {
-        if (saveData)
+        // 兜底保存：脚本里本来有保存步骤（SaveMatrix 会把 Context.MatrixSaved 置 true），
+        // 已经存过就不再存 —— 否则数据目录里会多出一份重复报表。
+        // 脚本没走到保存步骤（提前 return / 抛异常 / 方案里没配保存）时，这里必须补上，
+        // 否则现场跑完一轮一个文件都看不到（「自动测试数据没有保存」就是这个问题）。
+        // force=true 用于取消 / 异常：即使中途按温度点存过，也要把当前这半截数据再写一次。
+        if (saveData && _session.Context.MatrixSaved && !force)
+        {
+            AppLog.Info("Run", "本轮数据已在测试流程内保存，跳过兜底保存");
+        }
+        else if (saveData)
         {
             try
             {
                 AppLog.Info("Run", "保存测试数据…");
                 RunPerformanceTestAction.SaveMatrix(_session.Context);
+                QueueLogLine($"数据已保存：{RunPerformanceTestAction.LastSavedPath ?? AppPaths.DataDir}");
             }
-            catch (Exception ex) { AppLog.Error("Run", $"保存数据失败: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                AppLog.Error("Run", $"保存数据失败: {ex.Message}");
+                QueueLogLine($"保存数据失败：{ex.Message}");
+            }
         }
 
         try
@@ -906,6 +921,11 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
             ("启动时间", startedAt.ToString("yyyy-MM-dd HH:mm:ss"), false),
             ("完成时间", finishedAt.ToString("yyyy-MM-dd HH:mm:ss"), false),
             ("测试用时", durationText, true),
+            // 现场以前只看得到「数据目录」，在几十个文件里翻不到就以为没保存。
+            // 直接把文件名摆出来，一眼能核对。
+            ("数据文件", string.IsNullOrWhiteSpace(RunPerformanceTestAction.LastSavedPath)
+                ? "（未保存，请查看运行日志）"
+                : Path.GetFileName(RunPerformanceTestAction.LastSavedPath), false),
             ("数据目录", AppPaths.DataDir, false),
         };
 
@@ -1003,7 +1023,20 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
 
         openButton.Click += (_, _) =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppPaths.DataDir) { UseShellExecute = true }); }
+            // 优先打开报表真正所在的目录（旧版方案会按型号建子目录），没有就回数据根目录
+            var dir = AppPaths.DataDir;
+            try
+            {
+                var saved = RunPerformanceTestAction.LastSavedPath;
+                if (!string.IsNullOrWhiteSpace(saved))
+                {
+                    var parent = Path.GetDirectoryName(saved);
+                    if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent)) dir = parent;
+                }
+            }
+            catch { /* 路径解析失败就退回数据根目录 */ }
+
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true }); }
             catch (Exception ex) { AppLog.Warn("UI", "打开数据目录失败：" + ex.Message); }
         };
         okButton.Click += (_, _) => window.Close();
@@ -1087,6 +1120,10 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         // 清掉上一轮的业务进度，否则电路板模式（不设 ProgressTotal）会残留上次的值
         _session.Context.ProgressDone = 0;
         _session.Context.ProgressTotal = 0;
+        // 本轮保存状态清零：MatrixSaved 决定结束时要不要兜底保存，跨轮残留会导致该存的不存
+        _session.Context.MatrixSaved = false;
+        // 报表目标路径也清空 —— 不清的话新一轮会继续覆盖上一轮的文件
+        _session.Context.SaveTargetPath = null;
         // 界面上的进度也必须归零：以前只清了 Context，ProgressIndex/ProgressTotal 还停在上轮的
         // 100/100，而电路板模式根本不设业务进度 → 进度条整轮都显示 100%。
         ProgressIndex = 0;
@@ -1196,7 +1233,9 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
             LastError = "";
             await _session.RunAsync(_cts.Token);
             Status = "正在关闭设备…";
-            await ShutdownGracefullyAsync(saveData: false);
+            // saveData: true —— 脚本里存过就算了（看 MatrixSaved），没存过这里补。
+            // 以前传 false，完全依赖脚本，方案里没有保存步骤时跑完一个文件都不出。
+            await ShutdownGracefullyAsync(saveData: true);
             Status = "完成";
             // 跑完给个明显的完成弹窗：起止时间 / 用时 / 工位统计 / 数据目录
             ShowRunFinishedDialog(_startedAt ?? DateTime.Now, DateTime.Now);
@@ -1204,7 +1243,7 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         catch (OperationCanceledException)
         {
             Status = "正在保存并关闭设备…";
-            await ShutdownGracefullyAsync(saveData: true);
+            await ShutdownGracefullyAsync(saveData: true, force: true);
             Status = AppPreferences.SaveCheckpointOnAbort(_session.Context.Settings)
                 ? "已取消（数据已保存，可续测）"
                 : "已取消（数据已保存）";
@@ -1214,7 +1253,7 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
             LastError = ex.Message;
             Status = "失败: " + ex.Message;
             AppLog.Error("UI", ex.ToString());
-            try { await ShutdownGracefullyAsync(saveData: true); }
+            try { await ShutdownGracefullyAsync(saveData: true, force: true); }
             catch (Exception ex2) { AppLog.Error("Run", $"异常后关闭设备失败: {ex2.Message}"); }
         }
         finally
