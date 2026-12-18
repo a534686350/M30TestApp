@@ -35,15 +35,24 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     /// <summary>顶部「工位」页签的页面 VM（无扫码的简化工位页，与配置页共用同一份工位数据）。</summary>
     public SlotsViewModel Slots { get; }
 
+    /// <summary>「生产管理 → 方案」页面的 VM（包装 ConfigViewModel，共用同一份方案数据）。</summary>
+    public PlanViewModel Plans { get; }
+
     /// <summary>站点状态上报器（上报给总控制台；只读，不接收控制指令）。</summary>
     public StationReporter Reporter { get; }
 
     /// <summary>
-    /// 是否有测试任务正在运行（自动/长期/快速/爆破）。运行中锁定主界面所有导航与配置修改，
+    /// 测试任务是否正在运行（自动/长期/快速/爆破）。运行中锁定主界面所有导航与配置修改，
     /// 防止操作员切到手动调试或改配置，导致硬件被两套流程同时占用。
     /// </summary>
     public bool IsTaskRunning =>
         TestRun.IsRunning || LongTermStability.IsRunning || QuickTest.IsRunning || Burst.IsRunning;
+
+    // 测试模块显隐：默认只显示自动测试，其余在系统配置 → 系统设置里开启。
+    public Visibility LongTermNavVisibility => Config.ShowLongTermTest ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility QuickNavVisibility => Config.ShowQuickTest ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility BurstNavVisibility => Config.ShowBurstTest ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ManualNavVisibility => Config.ShowManualTest ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>任务独立窗口是否打开（一次只能一个）。</summary>
     public bool IsTaskWindowOpen => Views.TaskWindow.IsOpen;
@@ -166,8 +175,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     /// 顶部模块页签的选中态。与 XAML 里每个页签的 Tag 对应，用 NavKeyIsConverter 双向绑定。
     /// 只影响高亮与页面头文案，不参与任何业务流程。
     /// </summary>
-    // 启动落在工位表（测试任务是独立窗口，主窗不再默认停在测试页）
-    private string _selectedNavKey = "Slots";
+    // 启动落在自动测试页（2026-12-18 老板要求：打开程序直接看到自动测试表格）
+    private string _selectedNavKey = "Test";
     public string SelectedNavKey
     {
         get => _selectedNavKey;
@@ -207,15 +216,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsTabManual => SelectedNavKey == "Manual";
     public bool IsTabSlots => SelectedNavKey == "Slots";
     public bool IsTabLog => SelectedNavKey == "Log";
-    public bool IsTabSettings => SelectedNavKey == "Settings"
-        && !string.Equals(Config.SelectedSection, "方案", StringComparison.Ordinal);
+    public bool IsTabSettings => SelectedNavKey == "Settings";
 
-    /// <summary>
-    /// 顶部「方案」页签：现场用得最多，从配置中心里提到一级导航。
-    /// 高亮条件 = 在配置中心且正好停在方案编辑节（在配置中心切到别的节就还给「配置」）。
-    /// </summary>
-    public bool IsTabPlan => SelectedNavKey == "Settings"
-        && string.Equals(Config.SelectedSection, "方案", StringComparison.Ordinal);
+    /// <summary>「生产管理 → 方案」页签：方案编辑已从系统配置里独立出来。</summary>
+    public bool IsTabPlan => SelectedNavKey == "Plan";
 
     /// <summary>页签选中态一次性通知（每次导航 / 模式变化都要刷）。</summary>
     private void NotifyTabFlags()
@@ -241,7 +245,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         "Manual" => "手动调试",
         "Log" => "运行日志",
         "Settings" => "配置中心",
-        "Plan" => "测试方案配置",
+        "Plan" => "测试方案",
         "Slots" => "工位配置",
         _ => "自动测试",
     };
@@ -250,9 +254,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public string PageSubtitle => SelectedNavKey switch
     {
         "Manual" => "设备点动 · 单次读数 · 状态刷新",
-        "Slots" => "输入工位数量生成工位表；扫码录入请到「配置 → 工位」",
+        "Plan" => "选择 / 新建方案 · 压力点 · 温度点 · 指标",
+        "Slots" => "输入工位数量生成工位表 · 扫码录入 · 布局参数",
         "Log" => "全量运行日志 · 关键字过滤",
-        "Settings" => "方案 / 工位 / 设备 / 指令",
+        "Settings" => "设备 / 指令 / 参数 / 系统设置",
         _ => "",
     };
 
@@ -286,6 +291,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         // 顶部「工位」页签：无扫码的简化页。**只是 Config 的一层包装**，不复制工位数据，
         // 保证工位表只有一份（配置页 / 工位页 / 三种测试共用）。
         Slots = new SlotsViewModel(Config);
+        Plans = new PlanViewModel(Config);
         Log = new LogViewModel();
         Config.PropertyChanged += OnConfigPropertyChanged;
         Settings = new SettingsViewModel(session, deviceConfig);
@@ -308,9 +314,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
         Reporter.Apply(stationConfig);
 
-        // 启动落在「工位表」主界面：测试任务已改成独立窗口（点左侧导航才开），
-        // 不能再默认显示自动测试页 —— 那样主窗里既是任务页又是主界面，语义混乱。
-        _currentView = Slots;
+        // 启动直接显示自动测试页（2026-12-18 改回：测试页已回主程序工作区）
+        _currentView = TestRun;
 
         TestRun.PropertyChanged += OnRunPagePropertyChanged;
         LongTermStability.PropertyChanged += OnRunPagePropertyChanged;
@@ -364,20 +369,27 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         ShowConfigSlotsCommand = new RelayCommand(_ =>
         {
             Config.RefreshDmmUnitHint();
-            Config.SelectedSection = "工位";
-            CurrentView = Config;
-            SelectedNavKey = "Settings";
+            CurrentView = Slots;
+            SelectedNavKey = "Slots";
         }, _ => !IsTaskRunning);
         ShowLogCommand      = new RelayCommand(_ => { CurrentView = Log; SelectedNavKey = "Log"; },
             _ => !IsTaskRunning);
         // 偏好设置（语言/主题/更新）保留独立页，从「系统」菜单进入
         ShowSettingsCommand = new RelayCommand(_ => { OpenSettings(); SelectedNavKey = "Settings"; },
             _ => !IsTaskRunning);
-        // 配置页也锁定（运行中禁止改配置）
-        ShowConfigCommand = new RelayCommand(_ => { CurrentView = Config; SelectedNavKey = "Settings"; },
-            _ => !IsTaskRunning);
-        ShowConfigPlanCommand = new RelayCommand(_ => { Config.SelectedSection = "方案"; CurrentView = Config; SelectedNavKey = "Settings"; },
-            _ => !IsTaskRunning);
+        // 配置页也锁定（运行中禁止改配置）；工位/方案已拆到独立页，这里只剩设备/指令/参数/系统设置
+        ShowConfigCommand = new RelayCommand(_ =>
+        {
+            if (string.IsNullOrWhiteSpace(Config.SelectedSection) || !Config.Sections.Contains(Config.SelectedSection))
+                Config.SelectedSection = "设备";
+            CurrentView = Config;
+            SelectedNavKey = "Settings";
+        }, _ => !IsTaskRunning);
+        ShowConfigPlanCommand = new RelayCommand(_ =>
+        {
+            CurrentView = Plans;
+            SelectedNavKey = "Plan";
+        }, _ => !IsTaskRunning);
 
         OpenDataDirCommand = new RelayCommand(_ => OpenDirectory(AppPaths.DataDir));
         OpenLogDirCommand  = new RelayCommand(_ => OpenDirectory(AppPaths.LogDir));
@@ -431,8 +443,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// 程序打开时检测「未完成的测试」并询问是否继续（由 App 在窗口显示后延迟调用）。
-    ///
+    /// 续测弹窗自检钩子（--shot-resume）：启动时主动弹一次供截图用。
+    /// 正常使用时**不在启动时弹** —— 点「开始测试」时由 TestRunViewModel.RunAsync 弹。
     /// 断点粒度是**温度点**：续测从该温度点的第一个压力点重测，该温度点已测的数据作废，
     /// 更早温度点的数据保留。重新测试前的保温时长由用户在弹窗里输入。
     ///
@@ -575,29 +587,17 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// 打开测试任务独立窗口（自动/长期/快速/手动调试）。
-    /// 复用长生命周期任务 VM 单例 —— 绝不 new，否则丢状态且和顶栏命令指向不同实例。
+    /// 打开测试任务（自动/长期/快速/爆破/手动调试）。
+    /// 2026-12-18：全部测试不再单独开窗，直接在主程序的工作区里显示任务 VM 对应的表格页；
+    /// 长生命周期任务 VM 仍是单例，绝不 new，否则丢状态且和顶栏命令指向不同实例。
     /// </summary>
     private void OpenTaskWindow(string key, string title, object taskVm)
     {
         if (IsTaskRunning) return;   // 运行中禁止换任务
 
-        // 顶栏开始/停止按 SelectedNavKey + TestMode 分发，任务窗也用同一套。
-        // 主界面保持在工位表，不切 CurrentView —— 任务内容只在独立窗口里显示。
+        // 顶栏开始/停止按 SelectedNavKey + TestMode 分发，主界面任务页也用同一套。
         SelectedNavKey = key == "Manual" ? "Manual" : "Test";
-
-        var opened = Views.TaskWindow.Open(key, title, this, taskVm, () =>
-        {
-            // 关窗回主界面：清掉任务导航态，主界面回到工位表
-            SelectedNavKey = "Slots";
-            CurrentView = Slots;
-            OnPropertyChanged(nameof(IsTaskRunning));
-            OnPropertyChanged(nameof(IsTaskWindowOpen));
-            CommandManager.InvalidateRequerySuggested();
-        });
-        if (!opened)
-            AppLog.Warn("Shell", $"已有其它测试任务窗口打开，拒绝同时开「{title}」");
-        OnPropertyChanged(nameof(IsTaskWindowOpen));
+        CurrentView = taskVm;
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -705,9 +705,16 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private void OnConfigPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ConfigViewModel.SelectedSection))
-        {
-            OnPropertyChanged(nameof(IsTabPlan));
             OnPropertyChanged(nameof(IsTabSettings));
+        if (e.PropertyName is nameof(ConfigViewModel.ShowLongTermTest)
+            or nameof(ConfigViewModel.ShowQuickTest)
+            or nameof(ConfigViewModel.ShowBurstTest)
+            or nameof(ConfigViewModel.ShowManualTest))
+        {
+            OnPropertyChanged(nameof(LongTermNavVisibility));
+            OnPropertyChanged(nameof(QuickNavVisibility));
+            OnPropertyChanged(nameof(BurstNavVisibility));
+            OnPropertyChanged(nameof(ManualNavVisibility));
         }
     }
 

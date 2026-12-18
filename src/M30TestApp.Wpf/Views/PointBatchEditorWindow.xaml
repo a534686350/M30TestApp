@@ -23,16 +23,19 @@
                   x:Name="RuleGrid"
                   ItemsSource="{Binding Rules}"
                   AutoGenerateColumns="False"
-                  CanUserAddRows="True"
-                  CanUserDeleteRows="True"
+                  CanUserAddRows="False"
+                  CanUserDeleteRows="False"
                   IsReadOnly="False"
                   Margin="0,12,0,12"
                   HeadersVisibility="Column"
                   GridLinesVisibility="Horizontal">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="范围/序号"
-                                    Binding="{Binding Range, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    Width="150"/>
+                <DataGridTextColumn Header="起始号"
+                                    Binding="{Binding Start, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    Width="110"/>
+                <DataGridTextColumn Header="结束号"
+                                    Binding="{Binding End, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    Width="110"/>
                 <DataGridTextColumn x:Name="ValueColumn"
                                     Header="数值"
                                     Binding="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -41,10 +44,10 @@
                                     Header="附加"
                                     Binding="{Binding Extra, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                     Width="130"/>
-                <DataGridTextColumn Header="本行点数"
-                                    Binding="{Binding CountText}"
+                <DataGridTextColumn Header="总数"
+                                    Binding="{Binding Summary, Mode=OneWay}"
                                     IsReadOnly="True"
-                                    Width="120"/>
+                                    Width="150"/>
                 <DataGridTemplateColumn Header="" Width="40">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -61,6 +64,24 @@
         </DataGrid>
 
         <DockPanel Grid.Row="2">
+            <Button Content="＋ 新增一行"
+                    Width="96"
+                    Height="30"
+                    DockPanel.Dock="Left"
+                    Margin="0,0,8,0"
+                    Click="AddRow_Click"
+                    ToolTip="新增一个区间行（一行 = 一段连续编号共用同一配置）"/>
+            <Button Content="清空全部"
+                    Width="90"
+                    Height="30"
+                    DockPanel.Dock="Left"
+                    Click="ClearAll_Click"
+                    ToolTip="清空所有规则行，保留一行空白重新录入"/>
+            <TextBlock x:Name="ClearStatusText"
+                       DockPanel.Dock="Left"
+                       Margin="10,0,0,0"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}"/>
             <Button Content="取消"
                     Width="90"
                     Height="30"

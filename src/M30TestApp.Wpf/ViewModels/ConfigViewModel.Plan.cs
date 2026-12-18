@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
@@ -66,6 +67,19 @@ public sealed partial class ConfigViewModel : ViewModelBase
     }
     public ObservableCollection<PressurePoint> PressurePoints { get; } = new();
     public ObservableCollection<TempPoint> TempPoints { get; } = new();
+
+    /// <summary>方案压力单位下拉候选（只选不手输）；老方案里出现过的其它单位也带进来。</summary>
+    public IReadOnlyList<string> PressureUnitOptions
+    {
+        get
+        {
+            var list = new List<string> { "kPa", "MPa", "Pa", "bar", "psi" };
+            var cur = Plan.PressureUnit?.Trim();
+            if (!string.IsNullOrEmpty(cur) && !list.Exists(u => string.Equals(u, cur, StringComparison.OrdinalIgnoreCase)))
+                list.Insert(0, cur);
+            return list;
+        }
+    }
 
     /// <summary>方案默认压力类型的中文显示名，供 ComboBox 双向绑定。</summary>
     public string PlanDefaultPressureTypeDisplay

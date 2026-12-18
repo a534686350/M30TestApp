@@ -108,9 +108,9 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
     /// 那时 _cts 已经建好但还没真正开始 —— 这里只作为"忙闲"的粗略判断。</summary>
     public bool IsRunning => _cts is not null;
 
-    // ─── 启动续测（程序一打开就问，见 MainViewModel.PromptPendingResumeOnStartup） ───
+    // ─── 续测弹窗（点「开始测试」时由 RunAsync 弹出；--shot-resume 自检除外）────
     //
-    // 启动时已经弹过「检测到未完成的测试」并拿到保温时长，走正常开始流程时不要再问第二遍。
+    // 自检时启动阶段已经弹过一次并拿到保温时长，本次 Run 不再问第二遍。
 
     /// <summary>由启动续测流程预置的保温时长（分钟）。</summary>
     public int? PendingResumeSoakMinutes { get; set; }
@@ -1076,7 +1076,7 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         (bool Cancel, bool? Resume, int? ResumeSoakMinutes) resumePrompt;
         if (SkipResumePrompt)
         {
-            // 程序启动时已经问过「是否继续 + 保温多久」，这里不再重复打扰。
+            // 自检流程（--shot-resume）启动时已经问过，不再重复打扰。
             SkipResumePrompt = false;
             resumePrompt = (false, true, PendingResumeSoakMinutes);
             PendingResumeSoakMinutes = null;

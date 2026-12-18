@@ -188,6 +188,35 @@ public sealed partial class ConfigViewModel : ViewModelBase
     private bool _fallbackSimOnDisconnect;
     public bool FallbackSimOnDisconnect { get => _fallbackSimOnDisconnect; set => SetField(ref _fallbackSimOnDisconnect, value); }
 
+    // ── 测试模块显示开关（默认只显示自动测试，其余在系统设置里开启）──────
+    private bool _showLongTermTest;
+    public bool ShowLongTermTest
+    {
+        get => _showLongTermTest;
+        set { if (SetField(ref _showLongTermTest, value)) _settingIni.Set("App", "ShowLongTermTest", value ? "1" : "0"); }
+    }
+
+    private bool _showQuickTest;
+    public bool ShowQuickTest
+    {
+        get => _showQuickTest;
+        set { if (SetField(ref _showQuickTest, value)) _settingIni.Set("App", "ShowQuickTest", value ? "1" : "0"); }
+    }
+
+    private bool _showBurstTest;
+    public bool ShowBurstTest
+    {
+        get => _showBurstTest;
+        set { if (SetField(ref _showBurstTest, value)) _settingIni.Set("App", "ShowBurstTest", value ? "1" : "0"); }
+    }
+
+    private bool _showManualTest;
+    public bool ShowManualTest
+    {
+        get => _showManualTest;
+        set { if (SetField(ref _showManualTest, value)) _settingIni.Set("App", "ShowManualTest", value ? "1" : "0"); }
+    }
+
     // ── 阻止 Windows 自动更新 ────────────────────────────────────────────
     //
     // 现场一跑就是几小时甚至几天，被系统更新重启一次整批数据就废了。
@@ -251,11 +280,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
     // MainViewModel 通过 SelectedSection 指定进入哪一节）。
     public ObservableCollection<string> Sections { get; } = new()
     {
-        "方案", "接口设置", "温度采集", "气路与参数", "压力指令",
-        "设备", "指令", "工位", "测试流程", "版本信息", "系统设置",
+        "切换卡通道", "气路与参数", "设备", "指令", "测试流程", "版本信息", "系统设置",
     };
 
-    private string _selectedSection = "方案";
+    private string _selectedSection = "设备";
     public string SelectedSection { get => _selectedSection; set => SetField(ref _selectedSection, value); }
 
     /// <summary>
@@ -660,17 +688,23 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     private void BulkEditPressurePoints()
     {
-        var rows = PressurePoints
-            .Select((p, index) => new Views.PointBatchRuleInput(
-                PointBatchParser.IndexFromName(p.Name, "P", index + 1),
-                p.Value.ToString(CultureInfo.InvariantCulture),
-                PointBatchParser.PressureTypeToDisplay(p.PressureType)))
-            .ToList();
+        // 2026-12-18：打开时把连续且同配置的压力点自动合并成一个区间行，
+        // 不再把 30 个点铺成 30 行让人逐个改。
+        var grouped = PressurePoints.Select((p, index) =>
+        {
+            var idxText = PointBatchParser.IndexFromName(p.Name, "P", index + 1);
+            if (!int.TryParse(idxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) || idx <= 0)
+                idx = index + 1;
+            return (Index: idx,
+                    Value: p.Value.ToString(CultureInfo.InvariantCulture),
+                    Extra: PointBatchParser.PressureTypeToDisplay(p.PressureType));
+        });
+        var rows = BuildGroupedRows(grouped);
         if (rows.Count == 0)
-            rows.Add(new Views.PointBatchRuleInput("1 20", "0", PlanDefaultPressureTypeDisplay));
+            rows.Add(new Views.PointBatchRuleInput("1", "20", "0", PlanDefaultPressureTypeDisplay));
 
-        var hint = "压力录入：范围/序号支持「1 20」（从第 1 个起共 20 点）、「20」（从 P1 起共 20 点）、「1-20」；压力值填如 0、100；压力类型可填表压、绝压、差压，留空则用默认。例：1 20 + 0 → P1–P20 均为 0。";
-        var dlg = new Views.PointBatchEditorWindow("批量录入压力点", "压力值", "压力类型", hint, rows)
+        var hint = "压力录入：每行一个连续编号区间（起始号 ~ 结束号），区间内共用同一配置。例：P1~P3 同为 0 → 起始号 1、结束号 3；P4~P6 同为 100 → 起始号 4、结束号 6。结束号留空表示单个点；压力类型可填表压、绝压、差压，留空用默认。";
+        var dlg = new Views.PointBatchEditorWindow("批量录入压力点", "压力值", "压力类型", hint, rows, "P")
         {
             Owner = Application.Current.MainWindow
         };
@@ -691,17 +725,22 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
     private void BulkEditTempPoints()
     {
-        var rows = TempPoints
-            .Select((t, index) => new Views.PointBatchRuleInput(
-                PointBatchParser.IndexFromName(t.Name, "T", index + 1),
-                t.Celsius.ToString(CultureInfo.InvariantCulture),
-                t.SoakMinutesText))
-            .ToList();
+        // 打开时把连续且同温度/同保温分钟的点自动合并成区间行。
+        var grouped = TempPoints.Select((t, index) =>
+        {
+            var idxText = PointBatchParser.IndexFromName(t.Name, "T", index + 1);
+            if (!int.TryParse(idxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) || idx <= 0)
+                idx = index + 1;
+            return (Index: idx,
+                    Value: t.Celsius.ToString(CultureInfo.InvariantCulture),
+                    Extra: t.SoakMinutesText);
+        });
+        var rows = BuildGroupedRows(grouped);
         if (rows.Count == 0)
-            rows.Add(new Views.PointBatchRuleInput("1 20", "25", "120"));
+            rows.Add(new Views.PointBatchRuleInput("1", "20", "25", "120"));
 
-        var hint = "温度录入：范围/序号支持「1 20」（从第 1 个起共 20 点）、「20」（从 T1 起共 20 点）、「1-20」；温度填如 25；保温分钟可留空。例：1 20 + 25 → T1–T20 均为 25℃。";
-        var dlg = new Views.PointBatchEditorWindow("批量录入温度点", "温度 (°C)", "保温分钟", hint, rows)
+        var hint = "温度录入：每行一个连续编号区间（起始号 ~ 结束号），区间内共用同一温度/保温时间。例：T1~T3 同为 25℃ → 起始号 1、结束号 3；T4~T7 同为 85℃ → 起始号 4、结束号 7。结束号留空表示单个点；保温分钟可留空。";
+        var dlg = new Views.PointBatchEditorWindow("批量录入温度点", "温度 (°C)", "保温分钟", hint, rows, "T")
         {
             Owner = Application.Current.MainWindow
         };
@@ -719,9 +758,49 @@ public sealed partial class ConfigViewModel : ViewModelBase
         }
     }
 
+    /// <summary>把点位按「序号连续 + 数值相同 + 附加相同」合并成区间行。</summary>
+    private static List<Views.PointBatchRuleInput> BuildGroupedRows(
+        IEnumerable<(int Index, string Value, string Extra)> points)
+    {
+        var rows = new List<Views.PointBatchRuleInput>();
+        var ordered = points.OrderBy(p => p.Index).ToList();
+        if (ordered.Count == 0) return rows;
+
+        var start = ordered[0].Index;
+        var end = start;
+        var value = ordered[0].Value;
+        var extra = ordered[0].Extra;
+        for (var i = 1; i < ordered.Count; i++)
+        {
+            var cur = ordered[i];
+            if (cur.Index == end + 1 &&
+                string.Equals(cur.Value, value, StringComparison.Ordinal) &&
+                string.Equals(cur.Extra, extra, StringComparison.Ordinal))
+            {
+                end = cur.Index;
+                continue;
+            }
+
+            rows.Add(new Views.PointBatchRuleInput(
+                start.ToString(CultureInfo.InvariantCulture),
+                end.ToString(CultureInfo.InvariantCulture),
+                value,
+                extra));
+            start = end = cur.Index;
+            value = cur.Value;
+            extra = cur.Extra;
+        }
+        rows.Add(new Views.PointBatchRuleInput(
+            start.ToString(CultureInfo.InvariantCulture),
+            end.ToString(CultureInfo.InvariantCulture),
+            value,
+            extra));
+        return rows;
+    }
+
     private static IEnumerable<Core.Config.PointBatchRow> ToRows(
         IEnumerable<Views.PointBatchRuleInput> rules) =>
-        rules.Select(r => new Core.Config.PointBatchRow(r.Range, r.Value, r.Extra));
+        rules.Select(r => new Core.Config.PointBatchRow(r.Start, r.End, r.Value, r.Extra));
 
     private void RefreshPressurePointRows()
     {
@@ -836,6 +915,7 @@ public sealed partial class ConfigViewModel : ViewModelBase
         _session.Context.Plan = plan;
         _selectedSensorModelFile = plan.Name;
         OnPropertyChanged(nameof(TaskScript));
+        OnPropertyChanged(nameof(PressureUnitOptions));
         OnPropertyChanged(nameof(SelectedSensorModelFile));
         OnPropertyChanged(nameof(PlanDefaultPressureTypeDisplay));
         OnPropertyChanged(nameof(LeakCheckPressuresText));
@@ -1352,13 +1432,11 @@ public sealed partial class ConfigViewModel : ViewModelBase
         SaveDeviceProfiles();
         SaveAppSettings();
 
-        // 指令页 / 压力指令页编辑的模板写回 setting/Command.ini
+        // 指令页编辑的模板写回 setting/Command.ini
+        // （压力指令页已并入「指令 → 设备类型：压力控制器」，不再另存一份旧值覆盖）
         foreach (var m in ModelCommands)
             foreach (var t in m.Templates)
                 _session.Commands.SetCommand(m.Model, t.Action, t.Template ?? "");
-        if (!string.IsNullOrWhiteSpace(PressureModelName))
-            foreach (var s in PressureCommandSettings)
-                _session.Commands.SetCommand(PressureModelName, s.Name, s.Command);
         SaveCommandIni();
         SavePairs(SwitchUnitCards);
         SavePairs(ValveSettings);
@@ -1409,6 +1487,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         AutoExportCsv = AppPreferences.AutoExportCsv(_settingIni);
         SaveCheckpointOnAbort = AppPreferences.SaveCheckpointOnAbort(_settingIni);
         FallbackSimOnDisconnect = AppPreferences.FallbackSimOnDisconnect(_settingIni);
+        ShowLongTermTest = _settingIni.Get("App", "ShowLongTermTest", "0") == "1";
+        ShowQuickTest = _settingIni.Get("App", "ShowQuickTest", "0") == "1";
+        ShowBurstTest = _settingIni.Get("App", "ShowBurstTest", "0") == "1";
+        ShowManualTest = _settingIni.Get("App", "ShowManualTest", "0") == "1";
         _blockSystemUpdate = AppPreferences.BlockSystemUpdate(_settingIni);
         RefreshSystemUpdateStatus();
     }
@@ -1421,6 +1503,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         AppPreferences.SetBool(_settingIni, "AutoExportCsv", AutoExportCsv);
         AppPreferences.SetBool(_settingIni, "SaveCheckpointOnAbort", SaveCheckpointOnAbort);
         AppPreferences.SetBool(_settingIni, "FallbackSimOnDisconnect", FallbackSimOnDisconnect);
+        AppPreferences.SetBool(_settingIni, "ShowLongTermTest", ShowLongTermTest);
+        AppPreferences.SetBool(_settingIni, "ShowQuickTest", ShowQuickTest);
+        AppPreferences.SetBool(_settingIni, "ShowBurstTest", ShowBurstTest);
+        AppPreferences.SetBool(_settingIni, "ShowManualTest", ShowManualTest);
         AppPreferences.SetBool(_settingIni, "BlockSystemUpdate", BlockSystemUpdate);
         AppPreferences.Set(_settingIni, "LastPlan", Plan.Name);
         AppPreferences.Set(_settingIni, "LastPlanFolder", _selectedPlanFolder);

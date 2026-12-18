@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -6,49 +6,51 @@ using System.Text.RegularExpressions;
 
 namespace M30TestApp.Core.Config;
 
-/// <summary>点位批量录入对话框的一行规则输入。</summary>
-public readonly record struct PointBatchRow(string Range, string Value, string Extra);
+/// <summary>点位批量录入对话框的一行规则输入：起始号 + 结束号 + 数值 + 附加。</summary>
+public readonly record struct PointBatchRow(string Start, string End, string Value, string Extra);
 
 /// <summary>
 /// 测试方案点位（压力点/温度点）批量录入解析器。
-/// 从 ConfigViewModel 下沉的纯逻辑，便于单元测试与跨 VM 复用。
 ///
- /// 结构化规则格式（Range=Value[,Extra]）：
-///   "1-20=100"        → P1..P20 全部 100
-///   "5=23.8,绝压"     → P5 = 23.8 且标记绝压
-///   温度点 Extra 为保温分钟数："3=85,120" → T3 = 85℃ 保温 120min
+/// 规则格式（2026-12-18 再改）：
+///   Start=1, End=3, Value=25 → T1/T2/T3 都是 25℃（同一配置）
+///   Start=4, End=7, Value=85 → T4/T5/T6/T7 都是 85℃（同一配置）
+/// 即「起始号 ~ 结束号」区间，一行一个区间；结束号留空表示单个点。
 /// </summary>
 public static class PointBatchParser
 {
-    /// <summary>把结构化规则行解析为带序号的点位集合（按序号升序）。</summary>
+    /// <summary>把规则行解析为带序号的点位集合（按序号升序，重复序号后写覆盖前写）。</summary>
     public static IReadOnlyList<(int Index, float Value, string Extra, string Source)> ParseRows(
         IEnumerable<PointBatchRow> rows, string prefix)
     {
         var inputs = rows
-            .Select(r => new PointBatchRow(r.Range.Trim(), r.Value.Trim(), r.Extra.Trim()))
-            .Where(r => !string.IsNullOrWhiteSpace(r.Range) ||
-                        !string.IsNullOrWhiteSpace(r.Value) ||
-                        !string.IsNullOrWhiteSpace(r.Extra))
+            .Select(r => new PointBatchRow(r.Start.Trim(), r.End.Trim(), r.Value.Trim(), r.Extra.Trim()))
+            .Where(r => (!string.IsNullOrWhiteSpace(r.Start) ||
+                         !string.IsNullOrWhiteSpace(r.Value) ||
+                         !string.IsNullOrWhiteSpace(r.Extra)) &&
+                        (!string.IsNullOrWhiteSpace(r.Value) || !string.IsNullOrWhiteSpace(r.Extra)))
             .ToList();
         if (inputs.Count == 0)
             return Array.Empty<(int, float, string, string)>();
 
-        var singleInput = inputs.Count == 1;
         var values = new SortedDictionary<int, (float Value, string Extra, string Source)>();
         foreach (var row in inputs)
         {
-            var source = $"{row.Range} / {row.Value} / {row.Extra}".Trim();
-            if (string.IsNullOrWhiteSpace(row.Range))
-                throw new FormatException($"范围/序号不能为空：{source}");
+            var source = $"{row.Start}~{row.End} / {row.Value} / {row.Extra}".Trim();
+            if (string.IsNullOrWhiteSpace(row.Start))
+                throw new FormatException($"起始号不能为空：{source}");
             if (string.IsNullOrWhiteSpace(row.Value))
                 throw new FormatException($"数值不能为空：{source}");
 
             var value = ParseFloat(row.Value, source);
-            var indexes = ExpandIndexes(row.Range, source, singleInput).ToList();
-            if (indexes.Count == 0)
-                throw new FormatException($"无法识别点位范围：{source}");
+            var start = ParseInt(row.Start, source, "起始号");
+            var end = string.IsNullOrWhiteSpace(row.End) ? start : ParseInt(row.End, source, "结束号");
+            if (start <= 0 || end <= 0)
+                throw new FormatException($"起始号和结束号都必须大于 0：{source}");
+            if (end < start)
+                throw new FormatException($"结束号不能小于起始号：{source}");
 
-            foreach (var index in indexes)
+            foreach (var index in Enumerable.Range(start, end - start + 1))
                 values[index] = (value, row.Extra, source);
         }
 
@@ -71,27 +73,6 @@ public static class PointBatchParser
         return ParseRows(rows, "T")
             .Select(p => new TempPoint($"T{p.Index}", p.Value, ParseSoakMinutes(p.Extra, p.Source)))
             .ToList();
-    }
-
-    private static IEnumerable<int> ExpandIndexes(string text, string line, bool singleInput)
-    {
-        try
-        {
-            return PointBatchRangeParser.ExpandIndexes(text, singleInput).ToList();
-        }
-        catch (FormatException ex)
-        {
-            throw new FormatException($"{ex.Message}（{line}）", ex);
-        }
-    }
-
-    private static int? ParseSoakMinutes(string text, string line)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        var normalized = NormalizeLine(text);
-        if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
-            return minutes;
-        throw new FormatException($"保温时间请输入整数分钟：{line}");
     }
 
     /// <summary>从点位名（如 "P12"/"T3"）提取序号文本；不匹配时返回 fallback。</summary>
@@ -139,6 +120,15 @@ public static class PointBatchParser
         return colon >= 0 ? normalized[(colon + 1)..].Trim() : normalized;
     }
 
+    private static int? ParseSoakMinutes(string text, string line)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var normalized = NormalizeLine(text);
+        if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
+            return minutes;
+        throw new FormatException($"保温时间请输入整数分钟：{line}");
+    }
+
     private static string NormalizeLine(string line) =>
         line.Replace('，', ',')
             .Replace('：', ':')
@@ -156,5 +146,12 @@ public static class PointBatchParser
         if (float.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
             return result;
         throw new FormatException($"无法解析数值：{line}");
+    }
+
+    private static int ParseInt(string text, string line, string field)
+    {
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))
+            throw new FormatException($"{field}必须是整数：{line}");
+        return result;
     }
 }

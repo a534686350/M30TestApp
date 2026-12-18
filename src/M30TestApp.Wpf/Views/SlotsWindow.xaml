@@ -12,6 +12,6 @@
         WindowState="Maximized"
         Background="{DynamicResource BgBrush}">
     <Grid Margin="12">
-        <views:ConfigView x:Name="SlotsEditor"/>
+        <views:SlotsView x:Name="SlotsEditor"/>
     </Grid>
 </Window>

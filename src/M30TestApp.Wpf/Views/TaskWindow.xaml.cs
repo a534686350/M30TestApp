@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Windows;
 using M30TestApp.Wpf.ViewModels;
 
@@ -16,6 +17,7 @@ public sealed partial class TaskWindow : Window
     private static TaskWindow? s_active;
     private readonly Action _onClosed;
     private readonly string _key;
+    private bool _closeConfirmed;
 
     private TaskWindow(string key, string title, MainViewModel shell, object taskVm, Action onClosed)
     {
@@ -27,6 +29,7 @@ public sealed partial class TaskWindow : Window
         TitleText.Text = title;
         TaskHost.Content = taskVm;        // 任务页内容
         Owner = Application.Current.MainWindow;
+        Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
             if (ReferenceEquals(s_active, this)) s_active = null;
@@ -76,6 +79,49 @@ public sealed partial class TaskWindow : Window
 
     /// <summary>任务窗口是否开着。</summary>
     public static bool IsOpen => s_active is not null;
+
+    /// <summary>
+    /// 关闭二次确认，避免误点右上角 × / 返回主界面：
+    ///   运行中 —— 关闭会停止测试并返回主界面，必须确认；确认后先取消测试再关窗。
+    ///   未运行 —— 普通确认，防止误点丢窗口。
+    /// 程序退出（Application.Shutdown）或截图自检时不弹框，避免卡住退出流程。
+    /// </summary>
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (_closeConfirmed) return;
+        if (Application.Current?.Dispatcher?.HasShutdownStarted == true) return;
+
+        var args = Environment.GetCommandLineArgs();
+        foreach (var a in args)
+            if (a.StartsWith("--shot-", StringComparison.OrdinalIgnoreCase)) return;
+
+        if (DataContext is not MainViewModel vm) return;
+
+        if (vm.IsTaskRunning)
+        {
+            var result = AppDialog.Show(this,
+                "测试正在运行！\n\n关闭窗口会停止当前测试并返回主界面，确定要停止并关闭吗？",
+                "确认关闭", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (result != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+            vm.StopSelectedRunCommand.Execute(null);
+            _closeConfirmed = true;
+            return;
+        }
+
+        var confirm = AppDialog.Show(this,
+            "确定关闭测试窗口并返回主界面吗？",
+            "确认关闭", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes)
+        {
+            e.Cancel = true;
+            return;
+        }
+        _closeConfirmed = true;
+    }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 

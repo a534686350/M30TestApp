@@ -1,9 +1,11 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
+using M30TestApp.Wpf.ViewModels;
 using M30TestApp.Wpf.Views;
 
 namespace M30TestApp.Wpf;
@@ -15,6 +17,7 @@ namespace M30TestApp.Wpf;
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _clockTimer;
+    private bool _closeConfirmed;
 
     public MainWindow()
     {
@@ -45,6 +48,56 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
         };
+    }
+
+    /// <summary>
+    /// 关闭主窗口二次确认，避免误点 × / 退出菜单。
+    /// 程序退出流程（Application.Shutdown）和 --shot-* 截图自检不弹框，避免卡住退出。
+    /// </summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_closeConfirmed)
+        {
+            base.OnClosing(e);
+            return;
+        }
+        if (Application.Current?.Dispatcher?.HasShutdownStarted == true)
+        {
+            base.OnClosing(e);
+            return;
+        }
+        foreach (var a in Environment.GetCommandLineArgs())
+            if (a.StartsWith("--shot-", StringComparison.OrdinalIgnoreCase))
+            {
+                base.OnClosing(e);
+                return;
+            }
+
+        if (DataContext is MainViewModel vm && vm.IsTaskRunning)
+        {
+            var result = AppDialog.Show(this,
+                "测试正在运行！\n\n确定要停止测试并退出程序吗？",
+                "确认退出", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (result != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+            vm.StopSelectedRunCommand.Execute(null);
+        }
+        else
+        {
+            var result = AppDialog.Show(this, "确定退出程序吗？", "确认退出",
+                MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (result != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+
+        _closeConfirmed = true;
+        base.OnClosing(e);
     }
 
     private void UpdateClock() => ClockText.Text = DateTime.Now.ToString("HH:mm:ss");

@@ -201,26 +201,49 @@ public sealed class RunSetupViewModel : ViewModelBase
         return idx > 0 && serial[(idx + 1)..].All(char.IsDigit) ? serial[..idx] : serial;
     }
 
+    /// <summary>
+    /// 运行设置窗口的方案概述（2026-12-18 简化）：
+    /// 只说明当前方案有几个温度点、几个压力点、分别是多少、保温多久，不再展开完整任务脚本。
+    /// </summary>
     public string PlanTaskPreview
     {
         get
         {
             var plan = _selectedPlan;
             if (plan is null) return "";
-            if (UseDmmAutoTest)
-                return ExpandDmmAutoTestPreview(plan);
-            
-            var s = plan.TaskScript ?? "";
-            if (s.Length == 0) return "";
 
-            if (_isLongTermStabilityMode)
-                return ExpandLongTermStabilityPreview(plan);
+            var lines = new List<string>();
+            var temps = plan.TempPoints;
+            var pressures = plan.PressurePoints;
+            var unit = string.IsNullOrWhiteSpace(plan.PressureUnit) ? "kPa" : plan.PressureUnit.Trim();
 
-            var cmds = s.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
-            if (cmds.Count == 1 && cmds[0].Equals("Run:PerformanceTest", StringComparison.OrdinalIgnoreCase))
-                return ExpandPerformancePreview(plan);
+            lines.Add($"当前方案：{plan.Name}");
+            if (temps.Count == 0)
+            {
+                lines.Add("温度点 0 个：无");
+            }
+            else
+            {
+                lines.Add($"温度点 {temps.Count} 个：");
+                foreach (var tp in temps)
+                {
+                    var soak = tp.SoakMinutes ?? 120;
+                    lines.Add($"    {tp.Name}  {tp.Celsius:0.###} ℃   保温 {soak} 分钟");
+                }
+            }
 
-            return string.Join(Environment.NewLine, cmds);
+            if (pressures.Count == 0)
+            {
+                lines.Add("压力点 0 个：无");
+            }
+            else
+            {
+                lines.Add($"压力点 {pressures.Count} 个：");
+                foreach (var pp in pressures)
+                    lines.Add($"    {pp.Name}  {pp.Value:0.###} {unit}");
+            }
+
+            return string.Join(Environment.NewLine, lines);
         }
     }
 

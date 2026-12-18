@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:M30TestApp.Wpf.ViewModels"
+        xmlns:views="clr-namespace:M30TestApp.Wpf.Views"
         xmlns:conv="clr-namespace:M30TestApp.Wpf.Converters"
         d:DataContext="{d:DesignInstance vm:MainViewModel}"
         mc:Ignorable="d"
@@ -25,6 +26,8 @@
     -->
     <Window.Resources>
         <conv:NavKeyIsConverter x:Key="NavKeyIs"/>
+        <views:InverseBoolConverter x:Key="InverseBool"/>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <Style x:Key="Chip" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource BannerChipBrush}"/>
@@ -228,10 +231,13 @@
                                FontFamily="Consolas" Foreground="{DynamicResource TitleSubBrush}" VerticalAlignment="Center"/>
 
                     <Button Content="&#xE706;" Style="{StaticResource TopIconButton}"
+                            IsEnabled="{Binding IsTaskRunning, Converter={StaticResource InverseBool}}"
                             Command="{Binding ToggleThemeCommand}" ToolTip="{Binding ToggleThemeText}"/>
                     <Button Content="&#xE740;" Style="{StaticResource TopIconButton}"
+                            IsEnabled="{Binding IsTaskRunning, Converter={StaticResource InverseBool}}"
                             Click="ToggleFullscreen_Click" ToolTip="全屏 / 还原（F11）"/>
                     <Button Content="&#xE712;" Style="{StaticResource TopIconButton}"
+                            IsEnabled="{Binding IsTaskRunning, Converter={StaticResource InverseBool}}"
                             Click="OpenSystemMenu_Click" ToolTip="系统菜单">
                         <!-- ContextMenu 不在可视树里，DataContext 不会继承，必须显式桥接 PlacementTarget -->
                         <Button.ContextMenu>
@@ -243,8 +249,8 @@
                                 <MenuItem Header="开始测试" Command="{Binding StartSelectedRunCommand}" InputGestureText="F5"/>
                                 <MenuItem Header="停止测试" Command="{Binding StopSelectedRunCommand}"/>
                                 <Separator/>
-                                <MenuItem Header="测试方案配置" Command="{Binding ShowConfigPlanCommand}"/>
-                                <MenuItem Header="工位配置" Command="{Binding ShowConfigSlotsCommand}"/>
+                                <MenuItem Header="测试方案" Command="{Binding ShowConfigPlanCommand}"/>
+                                <MenuItem Header="工位表" Command="{Binding ShowConfigSlotsCommand}"/>
                                 <MenuItem Header="偏好设置（语言 / 更新）" Command="{Binding ShowSettingsCommand}"/>
                                 <Separator/>
                                 <MenuItem Header="版本信息与更新" Command="{Binding ShowVersionInfoCommand}"/>
@@ -280,6 +286,7 @@
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Style="{StaticResource NavActionButton}"
                                 Background="{DynamicResource SuccessBrush}"
+                                IsEnabled="{Binding IsTaskRunning, Converter={StaticResource InverseBool}}"
                                 Command="{Binding StartSelectedRunCommand}"
                                 ToolTip="开始测试（F5）">
                             <StackPanel Orientation="Horizontal">
@@ -305,7 +312,8 @@
                                FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource MutedBrush}"
                                Margin="0,0,0,2"/>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  IsEnabled="{Binding IsTaskRunning, Converter={StaticResource InverseBool}}">
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Text="测试任务" Style="{StaticResource NavGroupTitle}"/>
 
@@ -320,6 +328,7 @@
 
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowLongTermStabilityCommand}"
                                          IsChecked="{Binding IsTabLongTerm, Mode=OneWay}"
+                                         Visibility="{Binding LongTermNavVisibility}"
                                          ToolTip="长期稳定性：长时间连续采集，观察漂移">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE823;" Style="{StaticResource NavIcon}"/>
@@ -329,6 +338,7 @@
 
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowQuickTestCommand}"
                                          IsChecked="{Binding IsTabQuick, Mode=OneWay}"
+                                         Visibility="{Binding QuickNavVisibility}"
                                          ToolTip="快速测试：单工位快速验证">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE945;" Style="{StaticResource NavIcon}"/>
@@ -339,6 +349,7 @@
                             <!-- 正面爆破测试（2026-12-14）：连续采压力 + 973 输出，抓样件压爆的拐点 -->
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowBurstTestCommand}"
                                          IsChecked="{Binding IsTabBurst, Mode=OneWay}"
+                                         Visibility="{Binding BurstNavVisibility}"
                                          ToolTip="正面爆破测试：手动开始后连续采压力与输出，直到手动停止">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE9D2;" Style="{StaticResource NavIcon}"/>
@@ -348,6 +359,7 @@
 
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowManualCommand}"
                                          IsChecked="{Binding IsTabManual, Mode=OneWay}"
+                                         Visibility="{Binding ManualNavVisibility}"
                                          ToolTip="手动调试：设备点动与单次读数">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xEC7A;" Style="{StaticResource NavIcon}"/>
@@ -357,9 +369,18 @@
 
                             <TextBlock Text="生产管理" Style="{StaticResource NavGroupTitle}"/>
 
+                            <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowConfigPlanCommand}"
+                                         IsChecked="{Binding IsTabPlan, Mode=OneWay}"
+                                         ToolTip="测试方案：选择 / 新建方案，编辑压力点、温度点与指标">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE8A5;" Style="{StaticResource NavIcon}"/>
+                                    <TextBlock Text="方案" Style="{StaticResource NavLabel}"/>
+                                </StackPanel>
+                            </RadioButton>
+
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowSlotsCommand}"
                                          IsChecked="{Binding IsTabSlots, Mode=OneWay}"
-                                         ToolTip="工位表：按数量生成，不扫码">
+                                         ToolTip="工位表：数量 / 扫码录入 / 布局参数 / 工位明细">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE80A;" Style="{StaticResource NavIcon}"/>
                                     <TextBlock Text="工位表" Style="{StaticResource NavLabel}"/>
@@ -379,7 +400,7 @@
 
                             <RadioButton Style="{StaticResource NavItem}" Command="{Binding ShowConfigCommand}"
                                          IsChecked="{Binding IsTabSettings, Mode=OneWay}"
-                                         ToolTip="配置：方案 / 工位 / 设备 / 指令">
+                                         ToolTip="系统配置：设备 / 指令 / 参数 / 系统设置">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE713;" Style="{StaticResource NavIcon}"/>
                                     <TextBlock Text="系统配置" Style="{StaticResource NavLabel}"/>
@@ -390,10 +411,15 @@
                 </DockPanel>
             </Border>
 
-            <!-- 工作区 -->
-            <Border Grid.Column="1" Background="{DynamicResource BgBrush}">
-                <ContentControl Content="{Binding CurrentView}"/>
-            </Border>
+            <!-- 工作区：运行中整页锁定，所有页内按钮（暂停/清空/参数等）都不可点，
+                 只有左侧「停止」按钮可用。透明遮罩兜底拦截点击（不挡视线）。 -->
+            <Grid Grid.Column="1" Background="{DynamicResource BgBrush}">
+                <ContentControl Content="{Binding CurrentView}"
+                                IsEnabled="{Binding IsTaskRunning, Converter={StaticResource InverseBool}}"/>
+                <Border Background="Transparent"
+                        Visibility="{Binding IsTaskRunning, Converter={StaticResource BoolToVis}}"
+                        ToolTip="测试运行中，只有左侧「停止」按钮可用"/>
+            </Grid>
         </Grid>
 
         <!-- ═══ Row2 状态栏 28：设备 LED | 就绪 · 版本 ═══ -->

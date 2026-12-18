@@ -136,12 +136,9 @@ public partial class App : Application
         // ── 启动续测检测 ────────────────────────────────────────────────────
         // 程序一打开就找上次没测完的断点，问「是否继续」并让用户填重新保温多久。
         // 延后 1.2 秒：主窗口先画出来，否则模态框会抢在界面渲染之前弹，看着像卡死。
-        // 纯界面截图的两个参数跳过（否则截图会被对话框挡住）；--shot-resume 专门验弹窗，不跳过。
-        // 其余 --shot-* 一律跳过（含 --shot-config-section=xx 这类通用参数）。
-        var isPlainShot = (e.Args.Contains("--shot-config-system") || e.Args.Contains("--shot-run-setup"))
-                          || (e.Args.Any(a => a.StartsWith("--shot-", StringComparison.OrdinalIgnoreCase))
-                              && !e.Args.Contains("--shot-resume"));
-        if (!isPlainShot)
+        // 2026-12-18：断点弹窗只在「点开始测试」时由 TestRunViewModel.RunAsync 弹出，
+        // 程序启动不再打扰。仅续测截图自检（--shot-resume）需要启动时主动弹一次。
+        if (e.Args.Contains("--shot-resume"))
         {
             var resumeTimer = new System.Windows.Threading.DispatcherTimer
             {
@@ -287,9 +284,7 @@ public partial class App : Application
         {
             win.Dispatcher.BeginInvoke(new Action(() =>
             {
-                mainVm.Config.SelectedSection = "方案";
-                mainVm.CurrentView = mainVm.Config;
-                mainVm.SelectedNavKey = "Settings";
+                mainVm.ShowConfigPlanCommand.Execute(null);
             }), System.Windows.Threading.DispatcherPriority.Loaded);
             ShotAndExit(win, "shot-config-plan.png");
         }
@@ -383,14 +378,12 @@ public partial class App : Application
             win.Dispatcher.BeginInvoke(new Action(() => mainVm.ShowTestCenterCommand.Execute(null)),
                 System.Windows.Threading.DispatcherPriority.Loaded);
 
-            // 任务已改成独立窗口，截任务窗
+            // 测试页已回到主程序工作区，直接截主窗（启动默认就是自动测试页）
             var matrixTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
             matrixTimer.Tick += (_, _) =>
             {
                 matrixTimer.Stop();
-                var task = Application.Current.Windows.OfType<Views.TaskWindow>().FirstOrDefault();
-                if (task is not null)
-                    CaptureWindow(task, Path.Combine(AppPaths.BaseDir, "shot-matrix.png"));
+                CaptureWindow(win, Path.Combine(AppPaths.BaseDir, "shot-matrix.png"));
                 Application.Current.Shutdown();
             };
             matrixTimer.Start();
@@ -473,6 +466,22 @@ public partial class App : Application
             ShotAndExit(setupWin, planTab ? "shot-run-setup-plan.png" : "shot-run-setup.png");
         }
 
+        // 批量录入点表自检钩子：--shot-batch-temp（验「起始号 + 点数」连号展开与清空全部按钮）
+        if (e.Args.Contains("--shot-batch-temp"))
+        {
+            var batchWin = new M30TestApp.Wpf.Views.PointBatchEditorWindow(
+                "批量录入温度点", "温度 (°C)", "保温分钟",
+                "温度录入：每行一个连续编号区间（起始号 ~ 结束号），区间内共用同一温度/保温时间。例：T1~T3 同为 25℃ → 起始号 1、结束号 3；T4~T7 同为 85℃ → 起始号 4、结束号 7。结束号留空表示单个点。",
+                new[]
+                {
+                    new M30TestApp.Wpf.Views.PointBatchRuleInput("1", "3", "25", "120"),
+                    new M30TestApp.Wpf.Views.PointBatchRuleInput("4", "7", "85", "60"),
+                }, "T")
+            { Owner = win };
+            batchWin.Show();
+            ShotAndExit(batchWin, "shot-batch-temp.png");
+        }
+
         // 爆破测试自检钩子：--test-burst=<秒>
         // 无硬件也能验「开始 → 连续采样 → 停止 → 落 CSV」整条链路（SIM 模式下跑）：
         // 打印保存文件名，产物在 data 目录。和 --test-sheet-edit 同一性质的自检入口。
@@ -487,7 +496,7 @@ public partial class App : Application
             {
                 try
                 {
-                    mainVm.ShowBurstTestCommand.Execute(null);   // 开任务窗（主窗会被隐藏）
+                    mainVm.ShowBurstTestCommand.Execute(null);   // 直接在主程序工作区显示爆破页
                     await Task.Delay(600);
                     mainVm.Burst.SerialNo = "SELFTEST";
                     mainVm.Burst.SampleHzText = "5";
@@ -496,10 +505,8 @@ public partial class App : Application
 
                     await Task.Delay(TimeSpan.FromSeconds(seconds * 0.7));
 
-                    // 采集途中截一张，验曲线是否真的画出来了
-                    var task = Application.Current.Windows.OfType<Views.TaskWindow>().FirstOrDefault();
-                    if (task is not null)
-                        CaptureWindow(task, Path.Combine(AppPaths.BaseDir, "shot-burst-live.png"));
+                    // 采集途中截一张，验曲线是否真的画出来了（测试页已回到主程序内）
+                    CaptureWindow(win, Path.Combine(AppPaths.BaseDir, "shot-burst-live.png"));
 
                     await Task.Delay(TimeSpan.FromSeconds(seconds * 0.3));
 
@@ -553,22 +560,8 @@ public partial class App : Application
                 }
             }), System.Windows.Threading.DispatcherPriority.Loaded);
 
-            // 任务类页面现在开独立窗口，截图要指向任务窗而非主窗
-            if (viewKey is "quick" or "manual" or "auto" or "longterm" or "burst")
-            {
-                var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
-                timer.Tick += (_, _) =>
-                {
-                    timer.Stop();
-                    var task = Application.Current.Windows.OfType<Views.TaskWindow>().FirstOrDefault();
-                    if (task is not null)
-                        CaptureWindow(task, Path.Combine(AppPaths.BaseDir, $"shot-view-{viewKey}.png"));
-                    Application.Current.Shutdown();
-                };
-                timer.Start();
-            }
-            else
-                ShotAndExit(win, $"shot-view-{viewKey}.png");
+            // 任务类页面已回到主程序工作区，不再单独开窗，直接截主窗即可
+            ShotAndExit(win, $"shot-view-{viewKey}.png");
         }
 
         // 电子表格回写自检：--test-sheet-edit（改一格 → 看 C# 是否收到并落盘）

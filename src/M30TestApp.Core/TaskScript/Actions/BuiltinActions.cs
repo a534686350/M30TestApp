@@ -1661,52 +1661,57 @@ public sealed class RunPerformanceTestAction : IAction
             ctx.SaveTargetPath = target;
         }
 
-        if (legacy)
+        // 2026-12-18：自动测试（电路板采集 + 万用表采集）统一使用「全性能」数据模板：
+        //   每个温度点固定 7 列：R(Ω) | Usig0 | Usig50 | Usig100 | Usig50↓ | Usig0↓ | Temp；
+        //   电阻 R：万用表采集直接用 973 测的 {Tn}_DMM_R；
+        //           电路板采集用 USC / ISC 计算（R = 电压 ÷ 电流）。
+        // 以前只有 M30测试 目录且 ≥3 温度点 × ≥3 压力点的方案才走模板，其余方案落成
+        // 原始矩阵（列名/列序都不同），现场看到的保存格式不统一。现在统一走模板，
+        // 只有模板文件缺失或导出失败时才退回通用 XLSX。
+        var templatePath = TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
+        var hasTemplate = !string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath);
+        var written = TryWrite(target, path =>
         {
-            var templatePath = TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
-            var written = TryWrite(target, path =>
+            if (!hasTemplate)
             {
-                try
-                {
-                    TemplatePerformanceExporter.Export(ctx, path, templatePath);
-                }
-                catch (Exception ex) when (ex is not IOException)
-                {
-                    // 保留旧导出作为兜底，避免现场没有随程序部署模板时丢失数据。
-                    AppLog.Warn("Save", $"性能测试报表导出失败，改用通用 XLSX：{ex.Message}");
-                    ctx.Matrix.ExportXlsx(path, ctx.Columns, serialMap);
-                }
-            });
-            if (written is null) throw new IOException($"无法写入报表：{target}");
-            ctx.SaveTargetPath = written;
-            LastSavedPath = written;
-            AppLog.Info("Save", $"性能测试报表保存到 {written}");
-
-            // 晶圆编号命名 / 晶圆模板：报表就这一份，不再写兼容 CSV。
-            if (useWaferName || waferMode) return;
-
-            // 增量保存不写兼容 CSV（那份按时间戳命名，每个温度点一份会堆一堆文件）
-            if (!final) return;
-
+                // 现场没部署模板文件：退回通用 XLSX，数据不能丢
+                AppLog.Warn("Save", $"未找到数据模板（{TemplatePerformanceExporter.ResolveTemplatePath()}），改用通用 XLSX");
+                ctx.Matrix.ExportXlsx(path, ctx.Columns, serialMap);
+                return;
+            }
             try
             {
-                var csv = Path.ChangeExtension(written, ".csv");
-                ctx.Matrix.ExportCsv(csv, ctx.Columns, serialMap);
-                AppLog.Info("Save", $"兼容 CSV 数据保存到 {csv}");
-                LegacyCsvExporter.Export(ctx, batchDir);
+                TemplatePerformanceExporter.Export(ctx, path, templatePath);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not IOException)
             {
-                AppLog.Warn("Save", $"旧版格式 CSV 导出失败: {ex.Message}");
+                // 保留通用导出作为兜底，避免模板损坏时丢失数据。
+                AppLog.Warn("Save", $"数据模板导出失败，改用通用 XLSX：{ex.Message}");
+                ctx.Matrix.ExportXlsx(path, ctx.Columns, serialMap);
             }
-            return;
-        }
+        });
+        if (written is null) throw new IOException($"无法写入报表：{target}");
+        ctx.SaveTargetPath = written;
+        LastSavedPath = written;
+        AppLog.Info("Save", $"自动测试报表保存到 {written}");
 
-        var saved = TryWrite(target, path => ctx.Matrix.ExportXlsx(path, ctx.Columns, serialMap));
-        if (saved is null) throw new IOException($"无法写入报表：{target}");
-        ctx.SaveTargetPath = saved;
-        LastSavedPath = saved;
-        AppLog.Info("Save", $"数据保存到 {saved}");
+        // 兼容 CSV 只给标准 M30 方案（≥3 温度点 × ≥3 压力点）写；晶圆命名 / 晶圆模板不写。
+        if (!legacy || useWaferName || waferMode) return;
+
+        // 增量保存不写兼容 CSV（那份按时间戳命名，每个温度点一份会堆一堆文件）
+        if (!final) return;
+
+        try
+        {
+            var csv = Path.ChangeExtension(written, ".csv");
+            ctx.Matrix.ExportCsv(csv, ctx.Columns, serialMap);
+            AppLog.Info("Save", $"兼容 CSV 数据保存到 {csv}");
+            LegacyCsvExporter.Export(ctx, batchDir);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Save", $"旧版格式 CSV 导出失败: {ex.Message}");
+        }
     }
 
     /// <summary>
