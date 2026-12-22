@@ -182,6 +182,40 @@ public sealed partial class ConfigViewModel : ViewModelBase
     private bool _autoExportCsv = true;
     public bool AutoExportCsv { get => _autoExportCsv; set => SetField(ref _autoExportCsv, value); }
 
+    // ── 输出数据格式（系统设置 → 行为）────────────────────────────────────
+    // 标准格式 = 每温度点 7 列（R / Usig0 / Usig50 / Usig100 / Usig50↓ / Usig0↓ / Temp）；
+    // 带UT格式 = 每温度点 8 列（多一列 UT），指标多一列 TCT。
+    // 运行时只有「电路板采集 + 勾选 UT 测试 + 选带UT格式」才用带UT模板，未勾 UT 一律标准格式。
+    public const string StandardOutputFormatLabel = "标准格式（不带UT）";
+    public const string WithUtOutputFormatLabel = "带UT格式（含UT、TCT）";
+    public ObservableCollection<string> OutputFormats { get; } = new()
+    {
+        StandardOutputFormatLabel,
+        WithUtOutputFormatLabel,
+    };
+
+    private string _selectedOutputFormat = StandardOutputFormatLabel;
+    public string SelectedOutputFormat
+    {
+        get => _selectedOutputFormat;
+        set
+        {
+            if (!SetField(ref _selectedOutputFormat, value)) return;
+            _settingIni.Set("Report", "OutputFormat",
+                TemplatePerformanceExporter.OutputFormatKey(SelectedOutputFormatMode));
+            OnPropertyChanged(nameof(SelectedOutputFormatHint));
+        }
+    }
+
+    public ReportOutputFormat SelectedOutputFormatMode =>
+        string.Equals(_selectedOutputFormat, WithUtOutputFormatLabel, StringComparison.Ordinal)
+            ? ReportOutputFormat.WithUt
+            : ReportOutputFormat.Standard;
+
+    public string SelectedOutputFormatHint => SelectedOutputFormatMode == ReportOutputFormat.WithUt
+        ? "电路板采集且勾选 UT 时输出带UT模板（含 UT 数据与 TCT）；未勾选 UT 仍输出标准格式。"
+        : "所有测试都输出标准格式（每温度点 7 列，不带 UT）。";
+
     private bool _saveCheckpointOnAbort = false;
     public bool SaveCheckpointOnAbort { get => _saveCheckpointOnAbort; set => SetField(ref _saveCheckpointOnAbort, value); }
 
@@ -1485,6 +1519,12 @@ public sealed partial class ConfigViewModel : ViewModelBase
         LogRetainDays = AppPreferences.LogRetainDays(_settingIni);
         AutoLoadLastPlan = AppPreferences.AutoLoadLastPlan(_settingIni);
         AutoExportCsv = AppPreferences.AutoExportCsv(_settingIni);
+        _selectedOutputFormat = TemplatePerformanceExporter.ResolveOutputFormat(_settingIni) == ReportOutputFormat.WithUt
+            ? WithUtOutputFormatLabel
+            : StandardOutputFormatLabel;
+        OnPropertyChanged(nameof(SelectedOutputFormat));
+        OnPropertyChanged(nameof(SelectedOutputFormatMode));
+        OnPropertyChanged(nameof(SelectedOutputFormatHint));
         SaveCheckpointOnAbort = AppPreferences.SaveCheckpointOnAbort(_settingIni);
         FallbackSimOnDisconnect = AppPreferences.FallbackSimOnDisconnect(_settingIni);
         ShowLongTermTest = _settingIni.Get("App", "ShowLongTermTest", "0") == "1";
@@ -1501,6 +1541,8 @@ public sealed partial class ConfigViewModel : ViewModelBase
         AppPreferences.Set(_settingIni, "LogRetainDays", LogRetainDays.ToString(CultureInfo.InvariantCulture));
         AppPreferences.SetBool(_settingIni, "AutoLoadLastPlan", AutoLoadLastPlan);
         AppPreferences.SetBool(_settingIni, "AutoExportCsv", AutoExportCsv);
+        _settingIni.Set("Report", "OutputFormat",
+            TemplatePerformanceExporter.OutputFormatKey(SelectedOutputFormatMode));
         AppPreferences.SetBool(_settingIni, "SaveCheckpointOnAbort", SaveCheckpointOnAbort);
         AppPreferences.SetBool(_settingIni, "FallbackSimOnDisconnect", FallbackSimOnDisconnect);
         AppPreferences.SetBool(_settingIni, "ShowLongTermTest", ShowLongTermTest);

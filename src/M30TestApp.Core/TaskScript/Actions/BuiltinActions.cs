@@ -1668,7 +1668,23 @@ public sealed class RunPerformanceTestAction : IAction
         // 以前只有 M30测试 目录且 ≥3 温度点 × ≥3 压力点的方案才走模板，其余方案落成
         // 原始矩阵（列名/列序都不同），现场看到的保存格式不统一。现在统一走模板，
         // 只有模板文件缺失或导出失败时才退回通用 XLSX。
-        var templatePath = TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
+        // 2026-12-22：输出数据格式（系统设置 → 行为 → 输出数据格式）+ UT 勾选决定模板：
+        //   电路板采集 + 勾选 UT（!SkipUt）+ 选择「带UT格式」→ 带UT模板（每温度点 8 列：R | UT | Usig… | Temp，
+        //   指标多一列 TCT）；
+        //   其余情况（未勾 UT / 选标准格式 / 万用表采集 / 长期稳定性）→ 原标准模板（每温度点 7 列，不带 UT）。
+        //   带UT模板缺失时回退标准模板，不丢数据。
+        var outputFormat = TemplatePerformanceExporter.ResolveOutputFormat(ctx.Settings);
+        var isBoardTest = string.Equals(ResolveCategory(ctx), "自动测试-电路板", StringComparison.Ordinal);
+        var useUtLayout = isBoardTest && !ctx.SkipUt && outputFormat == ReportOutputFormat.WithUt;
+        var templatePath = useUtLayout
+            ? TemplatePerformanceExporter.ResolveUtTemplatePath()
+            : TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
+        if (useUtLayout && (string.IsNullOrWhiteSpace(templatePath) || !File.Exists(templatePath)))
+        {
+            AppLog.Warn("Save", "未找到带UT模板（保存数据格式/生成的数据格式/带UT模板.xlsx），回退标准模板");
+            useUtLayout = false;
+            templatePath = TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
+        }
         var hasTemplate = !string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath);
         var written = TryWrite(target, path =>
         {
@@ -1681,7 +1697,7 @@ public sealed class RunPerformanceTestAction : IAction
             }
             try
             {
-                TemplatePerformanceExporter.Export(ctx, path, templatePath);
+                TemplatePerformanceExporter.Export(ctx, path, templatePath, useUtLayout);
             }
             catch (Exception ex) when (ex is not IOException)
             {

@@ -1047,6 +1047,15 @@
                                         </StackPanel>
                                     </Grid>
 
+                                    <!-- 输出数据格式：决定自动测试报表模板（带UT模板含 UT + TCT） -->
+                                    <TextBlock Text="输出数据格式" Style="{StaticResource FieldLabel}"/>
+                                    <ComboBox ItemsSource="{Binding OutputFormats}"
+                                              SelectedItem="{Binding SelectedOutputFormat}"
+                                              ToolTip="选择测试报表的输出模板：带UT格式在电路板采集勾选 UT 时生效"/>
+                                    <TextBlock Text="{Binding SelectedOutputFormatHint}"
+                                               Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                                               TextWrapping="Wrap" Margin="0,4,0,10"/>
+
                                     <!-- 采集方式：一套测试系统只有一种接法，在这里配一次即可。
                                          运行方案窗口不再让每个方案各选一遍。 -->
                                     <TextBlock Text="采集方式" Style="{StaticResource FieldLabel}"/>

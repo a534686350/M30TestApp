@@ -49,9 +49,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <!-- 晶圆测试模板：现场样例报表，运行设置窗口选「晶圆测试」时用它当模板。 -->
+    <!-- 晶圆测试模板：现场样例报表，运行设置窗口选「晶圆测试」时用它当模板。
+         带UT模板.xlsx 也在同目录（文件名含 UT），系统设置选「带UT格式」+ 勾选 UT 时用它。 -->
     <Content Include="..\..\保存数据格式\生成的数据格式\*.xlsx"
              Link="保存数据格式\生成的数据格式\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <!-- 带UT模板独立目录（现场若单独放一份，优先于「生成的数据格式」里的那份）。 -->
+    <Content Include="..\..\保存数据格式\生成的数据格式UT\*.xlsx"
+             Link="保存数据格式\生成的数据格式UT\%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
@@ -66,12 +73,16 @@
     <ItemGroup>
       <ReportTemplateRoot Include="$(MSBuildProjectDirectory)\..\..\保存数据格式\全性能.xlsx" />
       <ReportTemplateWafer Include="$(MSBuildProjectDirectory)\..\..\保存数据格式\生成的数据格式\*.xlsx" />
+      <ReportTemplateUt Include="$(MSBuildProjectDirectory)\..\..\保存数据格式\生成的数据格式UT\*.xlsx" />
     </ItemGroup>
     <Copy SourceFiles="@(ReportTemplateRoot)"
           DestinationFolder="$(PublishDir)保存数据格式"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(ReportTemplateWafer)"
           DestinationFolder="$(PublishDir)保存数据格式\生成的数据格式"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(ReportTemplateUt)"
+          DestinationFolder="$(PublishDir)保存数据格式\生成的数据格式UT"
           SkipUnchangedFiles="true" />
     <Message Importance="high"
              Text="报表模板已随包部署：@(ReportTemplateRoot->'%(Filename)%(Extension)', ', ') @(ReportTemplateWafer->'%(Filename)%(Extension)', ', ')" />

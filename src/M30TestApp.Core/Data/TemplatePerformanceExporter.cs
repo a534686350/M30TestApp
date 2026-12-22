@@ -20,6 +20,19 @@ public enum ReportTemplateMode
 }
 
 /// <summary>
+/// 输出数据格式（系统设置 → 行为 → 输出数据格式）：
+///   Standard = 标准格式（每温度点 7 列，不含 UT）；
+///   WithUt   = 带UT格式（每温度点 8 列，含 UT，指标多一列 TCT）。
+/// 只有「电路板采集 + 勾选了 UT 测试 + 选择带UT格式」三条同时满足才走带UT模板，
+/// 未勾选 UT 一律输出标准格式。
+/// </summary>
+public enum ReportOutputFormat
+{
+    Standard,
+    WithUt,
+}
+
+/// <summary>
 /// 将 M30 全性能矩阵写入现场提供的“全性能.xlsx”模板（新晶圆性能测 Wafer performance test）。
 /// 直接修改模板中的 worksheet XML，保留原有样式、合并单元格和公式。
 ///
@@ -35,16 +48,55 @@ public static class TemplatePerformanceExporter
     private const string TemplateFileName = "全性能.xlsx";
     /// <summary>现场样例目录：模板缺失时从这里取最新的 xlsx 作为模板。</summary>
     private const string SampleFolderName = "生成的数据格式";
+    /// <summary>带UT模板：现场放在「生成的数据格式」目录里，文件名带 UT。</summary>
+    private const string UtTemplateFileName = "带UT模板.xlsx";
+    /// <summary>带UT模板的独立目录（现场可能单独放一份，存在时优先取）。</summary>
+    private const string UtSampleFolderName = "生成的数据格式UT";
     private const string TargetSheetName = "新晶圆性能测Wafer performance test";
     private const int DataStartRow = 4;
     private const int TemplateDataRow = 4;
-    /// <summary>每个温度点占用的列数。</summary>
-    private const int ColumnsPerTemp = 7;
-    /// <summary>最后一个有效列：AO（41）。</summary>
-    private const int MaxColumn = 41;
-    private const string ResultColumn = "AJ";
-    private const string DeviceColumn = "AO";
-    private const string WaferMergeRef = "C4:C8";
+
+    /// <summary>模板列布局：标准 7 列/温度点；带UT 8 列/温度点（多一列 UT，指标多一列 TCT）。</summary>
+    private sealed class TemplateLayout
+    {
+        public int ColumnsPerTemp { get; init; }
+        public int MaxColumn { get; init; }
+        public (int Column, string Code)[] SpecColumns { get; init; } = System.Array.Empty<(int, string)>();
+        public string? ResultColumn { get; init; }
+        public string? DeviceColumn { get; init; }
+        public int PressureColumnStart { get; init; }
+        public bool HasUt { get; init; }
+    }
+
+    private static readonly TemplateLayout StandardLayout = new()
+    {
+        ColumnsPerTemp = 7,
+        MaxColumn = 41, // AO
+        SpecColumns = new[]
+        {
+            (27, "Offset"), (28, "Span"), (29, "NL"), (30, "TCO"), (31, "TCS"),
+            (32, "TCR"), (33, "THO"), (34, "THS"), (35, "PH"),
+        },
+        ResultColumn = "AJ",
+        DeviceColumn = "AO",
+        PressureColumnStart = 38, // AL / AM / AN
+        HasUt = false,
+    };
+
+    private static readonly TemplateLayout UtLayout = new()
+    {
+        ColumnsPerTemp = 8,
+        MaxColumn = 43, // AQ
+        SpecColumns = new[]
+        {
+            (30, "Offset"), (31, "Span"), (32, "NL"), (33, "TCO"), (34, "TCS"),
+            (35, "TCR"), (36, "THO"), (37, "THS"), (38, "PH"), (39, "TCT"),
+        },
+        ResultColumn = null,
+        DeviceColumn = null,
+        PressureColumnStart = 41, // AO / AP / AQ
+        HasUt = true,
+    };
     private static readonly XNamespace Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly Regex FormulaRowRegex = new(@"(?<column>\$?[A-Z]{1,3})(?<row>\$?)4\b", RegexOptions.Compiled);
 
@@ -67,6 +119,17 @@ public static class TemplatePerformanceExporter
             : ReportTemplateMode.Auto;
 
     public static string TemplateModeKey(ReportTemplateMode mode) => mode.ToString();
+
+    /// <summary>系统设置里选择的输出数据格式，默认标准格式（不带 UT）。</summary>
+    public static ReportOutputFormat ResolveOutputFormat(IniFile settings) =>
+        ParseOutputFormat(settings.Get("Report", "OutputFormat", nameof(ReportOutputFormat.Standard)));
+
+    public static ReportOutputFormat ParseOutputFormat(string? text) =>
+        string.Equals((text ?? "").Trim(), nameof(ReportOutputFormat.WithUt), StringComparison.OrdinalIgnoreCase)
+            ? ReportOutputFormat.WithUt
+            : ReportOutputFormat.Standard;
+
+    public static string OutputFormatKey(ReportOutputFormat format) => format.ToString();
 
     /// <summary>默认（自动测试模板）的模板路径。</summary>
     public static string? ResolveTemplatePath() => ResolveTemplatePath(ReportTemplateMode.Auto);
@@ -100,6 +163,37 @@ public static class TemplatePerformanceExporter
         return null;
     }
 
+    /// <summary>
+    /// 带UT模板路径：优先「保存数据格式/生成的数据格式UT」目录（若现场单独建了），
+    /// 其次「保存数据格式/生成的数据格式/带UT模板.xlsx」，最后找同目录文件名带 UT 的 xlsx。
+    /// 找不到返回 null，调用方回退标准模板。
+    /// </summary>
+    public static string? ResolveUtTemplatePath()
+    {
+        var roots = SearchRoots().ToList();
+
+        foreach (var root in roots)
+        {
+            var hit = NewestUtTemplate(Path.Combine(root, "保存数据格式", UtSampleFolderName));
+            if (hit is not null) return hit;
+        }
+
+        foreach (var root in roots)
+        {
+            var dir = Path.Combine(root, "保存数据格式", SampleFolderName);
+            var exact = Path.Combine(dir, UtTemplateFileName);
+            if (File.Exists(exact)) return exact;
+        }
+
+        foreach (var root in roots)
+        {
+            var hit = NewestUtTemplate(Path.Combine(root, "保存数据格式", SampleFolderName));
+            if (hit is not null) return hit;
+        }
+
+        return null;
+    }
+
     private static IEnumerable<string> SearchRoots()
     {
         yield return AppPaths.BaseDir;
@@ -111,6 +205,7 @@ public static class TemplatePerformanceExporter
             yield return dir.FullName;
     }
 
+    /// <summary>标准样例模板：排除文件名带 UT 的带UT模板，避免晶圆模式拿错模板。</summary>
     private static string? NewestSampleTemplate(string folder)
     {
         if (!Directory.Exists(folder)) return null;
@@ -118,6 +213,7 @@ public static class TemplatePerformanceExporter
         {
             return Directory.EnumerateFiles(folder, "*.xlsx")
                 .Where(f => !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))
+                .Where(f => !IsUtTemplateFile(f))
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
         }
@@ -127,11 +223,33 @@ public static class TemplatePerformanceExporter
         }
     }
 
-    public static void Export(TaskContext ctx, string outputPath, string? templatePath = null)
+    /// <summary>带UT模板：文件名包含 UT 的 xlsx，取最新一份。</summary>
+    private static string? NewestUtTemplate(string folder)
     {
-        templatePath ??= ResolveTemplatePath();
+        if (!Directory.Exists(folder)) return null;
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*.xlsx")
+                .Where(f => !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))
+                .Where(IsUtTemplateFile)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsUtTemplateFile(string path) =>
+        Path.GetFileName(path).Contains("UT", StringComparison.OrdinalIgnoreCase);
+
+    public static void Export(TaskContext ctx, string outputPath, string? templatePath = null, bool withUt = false)
+    {
+        var layout = withUt ? UtLayout : StandardLayout;
+        templatePath ??= withUt ? ResolveUtTemplatePath() : ResolveTemplatePath();
         if (string.IsNullOrWhiteSpace(templatePath) || !File.Exists(templatePath))
-            throw new FileNotFoundException($"未找到全性能模板：{TemplateFileName}", templatePath);
+            throw new FileNotFoundException($"未找到{(withUt ? "带UT" : "全性能")}模板：{(withUt ? UtTemplateFileName : TemplateFileName)}", templatePath);
 
         var tempPath = outputPath + ".tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
@@ -151,7 +269,7 @@ public static class TemplatePerformanceExporter
                 using (var stream = sheetEntry.Open())
                     sheet = XDocument.Load(stream, LoadOptions.PreserveWhitespace);
 
-                WriteSheet(ctx, sheet);
+                WriteSheet(ctx, sheet, layout);
 
                 sheetEntry.Delete();
                 var replacement = zip.CreateEntry(sheetEntry.FullName, CompressionLevel.Optimal);
@@ -205,7 +323,7 @@ public static class TemplatePerformanceExporter
         return zip.GetEntry(normalized);
     }
 
-    private static void WriteSheet(TaskContext ctx, XDocument document)
+    private static void WriteSheet(TaskContext ctx, XDocument document, TemplateLayout layout)
     {
         var root = document.Root ?? throw new InvalidDataException("模板 worksheet 缺少根节点");
         var sheetData = root.Element(Ns + "sheetData") ?? throw new InvalidDataException("模板 worksheet 缺少 sheetData");
@@ -234,25 +352,25 @@ public static class TemplatePerformanceExporter
                 AdjustFormulaRow(cell, rowNumber);
             }
 
-            WriteRow(ctx, row, slots[i], rowNumber, isAnchorRow: i == 0);
+            WriteRow(ctx, row, slots[i], rowNumber, isAnchorRow: i == 0, layout);
             rows.Add(row);
         }
 
         sheetData.Add(rows);
         var dimensionLastRow = slots.Count == 0 ? DataStartRow - 1 : lastRow;
-        root.Element(Ns + "dimension")?.SetAttributeValue("ref", $"A1:{ColumnName(MaxColumn)}{dimensionLastRow}");
+        root.Element(Ns + "dimension")?.SetAttributeValue("ref", $"A1:{ColumnName(layout.MaxColumn)}{dimensionLastRow}");
         UpdateWaferMerge(root, lastRow);
-        UpdateSpecFormatting(root, ctx, slots.Count == 0 ? 0 : lastRow);
+        UpdateSpecFormatting(root, ctx, slots.Count == 0 ? 0 : lastRow, layout);
     }
 
-    /// <summary>模板里 C4:C8 是晶圆编号的纵向合并，数据行数变化时同步调整。</summary>
+    /// <summary>模板里 C4:Cn 是晶圆编号的纵向合并，数据行数变化时同步调整（兼容 C4:C8 / C4:C67 等任意末行）。</summary>
     private static void UpdateWaferMerge(XElement root, int lastRow)
     {
         var mergeCells = root.Element(Ns + "mergeCells");
         if (mergeCells is null) return;
 
         var waferMerge = mergeCells.Elements(Ns + "mergeCell")
-            .FirstOrDefault(x => string.Equals((string?)x.Attribute("ref"), WaferMergeRef, StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(x => IsWaferMergeRef((string?)x.Attribute("ref")));
         if (waferMerge is null) return;
 
         if (lastRow <= DataStartRow)
@@ -263,7 +381,17 @@ public static class TemplatePerformanceExporter
         mergeCells.SetAttributeValue("count", mergeCells.Elements(Ns + "mergeCell").Count().ToString(CultureInfo.InvariantCulture));
     }
 
-    private static void WriteRow(TaskContext ctx, XElement row, SlotEntry slot, int rowNumber, bool isAnchorRow)
+    private static bool IsWaferMergeRef(string? reference)
+    {
+        if (string.IsNullOrWhiteSpace(reference)) return false;
+        var parts = reference.Split(':');
+        if (parts.Length != 2) return false;
+        if (!TryParseCellRef(parts[0], out var firstColumn, out var firstRow)) return false;
+        if (!TryParseCellRef(parts[1], out var lastColumn, out var lastRow)) return false;
+        return firstColumn == 3 && lastColumn == 3 && firstRow == DataStartRow && lastRow >= DataStartRow;
+    }
+
+    private static void WriteRow(TaskContext ctx, XElement row, SlotEntry slot, int rowNumber, bool isAnchorRow, TemplateLayout layout)
     {
         var tempPoints = ctx.Plan.TempPoints.Take(3).ToArray();
         var pressures = ctx.Plan.PressurePoints.ToArray();
@@ -284,26 +412,32 @@ public static class TemplatePerformanceExporter
 
         for (var ti = 0; ti < 3; ti++)
         {
-            var baseColumn = 6 + ti * ColumnsPerTemp;
+            var baseColumn = 6 + ti * layout.ColumnsPerTemp;
             if (ti >= tempPoints.Length) continue;
 
             var temp = tempPoints[ti];
+            var usigOffset = layout.HasUt ? 2 : 1;
             WriteResistance(row, ColumnName(baseColumn + 0), ctx, slot, temp);
-            WriteMatrix(row, ColumnName(baseColumn + 1), ctx, slot, UsgKey(temp, p0, reverse: false));
-            WriteMatrix(row, ColumnName(baseColumn + 2), ctx, slot, UsgKey(temp, p50, reverse: false));
-            WriteMatrix(row, ColumnName(baseColumn + 3), ctx, slot, UsgKey(temp, p100, reverse: false));
-            WriteMatrix(row, ColumnName(baseColumn + 4), ctx, slot, UsgKey(temp, p50, reverse: true));
-            WriteMatrix(row, ColumnName(baseColumn + 5), ctx, slot, UsgKey(temp, p0, reverse: true));
-            WriteMatrix(row, ColumnName(baseColumn + 6), ctx, slot, $"{temp.Name}_OvenTemp");
+            if (layout.HasUt)
+                WriteMatrix(row, ColumnName(baseColumn + 1), ctx, slot, $"{temp.Name}_UT");
+            WriteMatrix(row, ColumnName(baseColumn + usigOffset + 0), ctx, slot, UsgKey(temp, p0, reverse: false));
+            WriteMatrix(row, ColumnName(baseColumn + usigOffset + 1), ctx, slot, UsgKey(temp, p50, reverse: false));
+            WriteMatrix(row, ColumnName(baseColumn + usigOffset + 2), ctx, slot, UsgKey(temp, p100, reverse: false));
+            WriteMatrix(row, ColumnName(baseColumn + usigOffset + 3), ctx, slot, UsgKey(temp, p50, reverse: true));
+            WriteMatrix(row, ColumnName(baseColumn + usigOffset + 4), ctx, slot, UsgKey(temp, p0, reverse: true));
+            WriteMatrix(row, ColumnName(baseColumn + layout.ColumnsPerTemp - 1), ctx, slot, $"{temp.Name}_OvenTemp");
         }
 
-        // AA:AI 保持模板公式，Excel/WPS 打开时按原始测量值重算。
-        WriteText(row, ResultColumn, GetResult(ctx, slot.Slot));
+        // AA:AI（带UT模板为 AD:AM，含 TCT）保持模板公式，Excel/WPS 打开时按原始测量值重算。
+        if (layout.ResultColumn is not null)
+            WriteText(row, layout.ResultColumn, GetResult(ctx, slot.Slot));
 
-        WriteNumber(row, "AL", p0?.Value);
-        WriteNumber(row, "AM", p50?.Value);
-        WriteNumber(row, "AN", p100?.Value);
-        WriteText(row, DeviceColumn, DeviceName(ctx));
+        var pressureColumnStart = layout.PressureColumnStart;
+        WriteNumber(row, ColumnName(pressureColumnStart + 0), p0?.Value);
+        WriteNumber(row, ColumnName(pressureColumnStart + 1), p50?.Value);
+        WriteNumber(row, ColumnName(pressureColumnStart + 2), p100?.Value);
+        if (layout.DeviceColumn is not null)
+            WriteText(row, layout.DeviceColumn, DeviceName(ctx));
     }
 
     /// <summary>坐标列：能解析成数字就写数字（与模板单元格格式一致），否则原样写文本，空值留空。</summary>
@@ -451,33 +585,19 @@ public static class TemplatePerformanceExporter
         return configured.Length > 0 ? configured : ctx.Settings.Get("Device.Pressure", "Model", "").Trim();
     }
 
-    /// <summary>AA:AI 列对应的指标代码，顺序与模板表头一致。</summary>
-    private static readonly (int Column, string Code)[] SpecColumns =
-    {
-        (27, "Offset"),              // AA
-        (28, "Span"),                // AB
-        (29, "NL"),                  // AC Linearity
-        (30, "TCO"),                 // AD
-        (31, "TCS"),                 // AE
-        (32, "TCR"),                 // AF
-        (33, "THO"),                 // AG
-        (34, "THS"),                 // AH
-        (35, "PH"),                  // AI Pressure hysteresis
-    };
-
     /// <summary>
-    /// 把模板里 AA:AI 数据区的条件格式限值换成当前方案的指标限值。
+    /// 把模板里指标数据区（标准 AA:AI / 带UT AD:AM）的条件格式限值换成当前方案的指标限值。
     /// 模板自带的是样例型号的硬编码限值，换型号后判定颜色会错；这里按程序指标计算口径重写。
     /// 指标未启用或无上下限时不加规则（不标色）。
     /// </summary>
-    private static void UpdateSpecFormatting(XElement root, TaskContext ctx, int lastRow)
+    private static void UpdateSpecFormatting(XElement root, TaskContext ctx, int lastRow, TemplateLayout layout)
     {
         var containers = root.Elements(Ns + "conditionalFormatting").ToList();
         if (containers.Count == 0) return;
 
         foreach (var container in containers)
         {
-            if (!IsSpecRange((string?)container.Attribute("sqref"))) continue;
+            if (!IsSpecRange((string?)container.Attribute("sqref"), layout)) continue;
             foreach (var rule in container.Elements(Ns + "cfRule").Where(IsNotBetweenRule).ToList())
                 rule.Remove();
             if (!container.Elements(Ns + "cfRule").Any())
@@ -494,7 +614,7 @@ public static class TemplatePerformanceExporter
             .Max() + 1;
 
         XElement? anchor = remaining.LastOrDefault();
-        foreach (var (column, code) in SpecColumns)
+        foreach (var (column, code) in layout.SpecColumns)
         {
             if (!ctx.Plan.IsMetricEnabled(code)) continue;
             var spec = ctx.Plan.Specs[code];
@@ -537,8 +657,8 @@ public static class TemplatePerformanceExporter
         string.Equals((string?)rule.Attribute("type"), "cellIs", StringComparison.OrdinalIgnoreCase) &&
         string.Equals((string?)rule.Attribute("operator"), "notBetween", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>判断 sqref 是否完全落在数据区的 AA:AI 九列指标格上。</summary>
-    private static bool IsSpecRange(string? sqref)
+    /// <summary>判断 sqref 是否完全落在数据区的指标列上（标准 9 列 / 带UT 10 列）。</summary>
+    private static bool IsSpecRange(string? sqref, TemplateLayout layout)
     {
         if (string.IsNullOrWhiteSpace(sqref)) return false;
         foreach (var part in sqref.Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -551,8 +671,8 @@ public static class TemplatePerformanceExporter
             var lastRow = firstRow;
             if (pieces.Length == 2 && !TryParseCellRef(pieces[1], out lastColumn, out lastRow)) return false;
 
-            if (Math.Min(firstColumn, lastColumn) < SpecColumns[0].Column) return false;
-            if (Math.Max(firstColumn, lastColumn) > SpecColumns[^1].Column) return false;
+            if (Math.Min(firstColumn, lastColumn) < layout.SpecColumns[0].Column) return false;
+            if (Math.Max(firstColumn, lastColumn) > layout.SpecColumns[^1].Column) return false;
             if (Math.Min(firstRow, lastRow) < DataStartRow) return false;
         }
         return true;
