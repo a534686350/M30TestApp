@@ -334,6 +334,16 @@ public static class TemplatePerformanceExporter
         foreach (var row in sheetData.Elements(Ns + "row").Where(x => (int?)x.Attribute("r") >= DataStartRow).ToList())
             row.Remove();
 
+        // 表头区（第 2 行）也有引用数据行的公式，模板里缓存的是样例数据的旧值，清掉让打开时重算。
+        foreach (var cell in sheetData.Elements(Ns + "row")
+                     .Where(x => ((int?)x.Attribute("r") ?? 0) < DataStartRow)
+                     .SelectMany(x => x.Elements(Ns + "c"))
+                     .Where(c => c.Element(Ns + "f") is not null))
+        {
+            cell.Element(Ns + "v")?.Remove();
+            cell.Attribute("t")?.Remove();
+        }
+
         var slots = ctx.Slots.Entries
             .OrderBy(s => SlotDacAddress.ParseSlotIndex(s.Slot))
             .ToList();
@@ -425,7 +435,7 @@ public static class TemplatePerformanceExporter
             WriteMatrix(row, ColumnName(baseColumn + usigOffset + 2), ctx, slot, UsgKey(temp, p100, reverse: false));
             WriteMatrix(row, ColumnName(baseColumn + usigOffset + 3), ctx, slot, UsgKey(temp, p50, reverse: true));
             WriteMatrix(row, ColumnName(baseColumn + usigOffset + 4), ctx, slot, UsgKey(temp, p0, reverse: true));
-            WriteMatrix(row, ColumnName(baseColumn + layout.ColumnsPerTemp - 1), ctx, slot, $"{temp.Name}_OvenTemp");
+            WriteOvenTemp(row, ColumnName(baseColumn + layout.ColumnsPerTemp - 1), ctx, slot, temp);
         }
 
         // AA:AI（带UT模板为 AD:AM，含 TCT）保持模板公式，Excel/WPS 打开时按原始测量值重算。
@@ -483,6 +493,17 @@ public static class TemplatePerformanceExporter
 
     private static string UsgKey(TempPoint temp, PressurePoint? pressure, bool reverse) =>
         pressure is null ? "" : $"{temp.Name}{pressure.Name}_USG{(reverse ? "_R" : "")}";
+
+    /// <summary>
+    /// Temp 列：优先写实测烘箱温度；本轮没采烘箱温度（未勾选 / 烘箱未连接 / 读取失败）时
+    /// 用方案设定温度兜底。模板里 TCO / TCS / TCR 公式都要除 (T2温度 - T3温度)，
+    /// Temp 留空或写成空文本会让这三列直接 #DIV/0! / #VALUE!。
+    /// </summary>
+    private static void WriteOvenTemp(XElement row, string column, TaskContext ctx, SlotEntry slot, TempPoint temp)
+    {
+        var measured = Read(ctx, slot.Slot, $"{temp.Name}_OvenTemp");
+        WriteNumber(row, column, double.IsFinite(measured) ? measured : temp.Celsius);
+    }
 
     private static void WriteMatrix(XElement row, string column, TaskContext ctx, SlotEntry slot, string key)
     {
@@ -728,22 +749,20 @@ public static class TemplatePerformanceExporter
     {
         var cell = FindOrCreateCell(row, column);
         cell.RemoveNodes();
+        cell.Attribute("t")?.Remove();
+        if (string.IsNullOrEmpty(value)) return; // 空值留成真正的空单元格，公式引用时按空处理（不会变成 "" 文本参与运算）
         cell.SetAttributeValue("t", "inlineStr");
-        cell.Add(new XElement(Ns + "is", new XElement(Ns + "t", value ?? "")));
+        cell.Add(new XElement(Ns + "is", new XElement(Ns + "t", value)));
     }
 
     private static void WriteNumber(XElement row, string column, double? value)
     {
         var cell = FindOrCreateCell(row, column);
         cell.RemoveNodes();
-        if (value is null || !double.IsFinite(value.Value))
-        {
-            cell.SetAttributeValue("t", "inlineStr");
-            cell.Add(new XElement(Ns + "is", new XElement(Ns + "t", "")));
-            return;
-        }
-
         cell.Attribute("t")?.Remove();
+        if (value is null || !double.IsFinite(value.Value))
+            return; // 空值留成真正的空单元格
+
         cell.Add(new XElement(Ns + "v", value.Value.ToString("G17", CultureInfo.InvariantCulture)));
     }
 
@@ -772,6 +791,10 @@ public static class TemplatePerformanceExporter
         formula.Value = FormulaRowRegex.Replace(formula.Value, m =>
             $"{m.Groups["column"].Value}{m.Groups["row"].Value}{rowNumber}");
         cell.Element(Ns + "v")?.Remove();
+        // 模板里的公式单元格可能带 t="e"（模板保存时缓存的是 #DIV/0! 等错误值）。
+        // 只删 <v> 不删 t 会让报表里所有这类单元格仍被当成错误值显示，
+        // 公式本身明明是对的也显示 #DIV/0! / #VALUE!。去掉 t 让它按公式正常重算。
+        cell.Attribute("t")?.Remove();
     }
 
     private static void UpdateCalculationMode(ZipArchive zip)

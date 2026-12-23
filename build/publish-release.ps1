@@ -90,22 +90,21 @@ if ([string]::IsNullOrWhiteSpace($giteeToken)) {
 }
 
 $releaseNotes = @"
-v1.2.74 更新 —— 输出数据格式可选、带UT模板（含 UT 与 TCT）
+v1.2.75 更新 —— 修复带UT报表公式报错、运行设置默认全勾选
 
-【系统设置】
-- 系统配置 → 系统设置 → 行为 新增「输出数据格式」：
-    · 标准格式（不带UT）：每温度点 7 列（R / Usig0 / Usig50 / Usig100 / Usig50↓ / Usig0↓ / Temp）；
-    · 带UT格式（含UT、TCT）：每温度点 8 列（多一列 UT），指标区多一列 TCT。
-- 选择结果写入 Setting.ini 的 [Report] OutputFormat，保存后长期生效。
+【修复：带UT报表公式】
+- 修复带UT模板导出的报表里 Linearity / TCO / TCS / TCR / THO / THS / Pressure hysteresis
+  等公式列显示 #DIV/0! / #VALUE! 的问题：
+    · 模板里公式单元格自带的错误缓存类型（t="e"）导出时一并清除，打开后按公式正常重算；
+    · 空值改为真正的空单元格（不再写空文本参与公式运算）；
+    · 未采集烘箱温度时 Temp 列用方案设定温度兜底，保证 TCO / TCS / TCR 可正常计算。
+- 表头第 2 行映射公式的旧缓存值一并清除，打开时按实际压力点重算。
+- 标准模板（不带UT）同步受益，无回归。
 
-【保存数据】
-- 电路板采集 + 运行设置勾选了 UT 测试 + 输出数据格式选「带UT格式」：
-  生成报表使用「保存数据格式/生成的数据格式/带UT模板.xlsx」，
-  每个温度点：R | UT | Usig0 | Usig50 | Usig100 | Usig50↓ | Usig0↓ | Temp，
-  指标：Offset / Span / Linearity / TCO / TCS / TCR / THO / THS / Pressure hysteresis / TCT。
-- 未勾选 UT 测试、或选择「标准格式」、或万用表采集/长期稳定性：仍输出原来的不带 UT 格式。
-- 带UT模板缺失时自动回退标准模板，数据不丢。
-- 修复晶圆测试模板解析：样例目录里的带UT模板不再被误当成标准样例模板。
+【运行设置】
+- 每次打开运行设置窗口，勾选默认恢复为「除探漏外全部勾选」：
+  压力控制器、烘箱、UT、USC、ISC、USG、烘箱温度、测试回差默认勾选，探漏默认不勾；
+  可手动取消勾选，仅对本次测试生效，不再沿用上次保存的勾选状态。
 
 Self-contained win-x64 build. .NET 8.0 runtime is included.
 "@

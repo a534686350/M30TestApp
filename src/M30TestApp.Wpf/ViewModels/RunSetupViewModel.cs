@@ -1243,8 +1243,8 @@ public sealed class RunSetupViewModel : ViewModelBase
         try
         {
             SelectedPlan = TestPlan.Load(path);
-            // 方案的「测试回差」勾选跟着方案走
-            TestHysteresis = SelectedPlan.TestHysteresis;
+            // 每次测试「测试回差」默认勾选（除探漏外全勾，可手动取消），不沿用方案 ini 里的旧值。
+            TestHysteresis = true;
             OnPropertyChanged(nameof(TestHysteresisHint));
         }
         catch (Exception ex)
@@ -1326,18 +1326,20 @@ public sealed class RunSetupViewModel : ViewModelBase
         else if (UsesFixedDmmSlotMap)
             _startChannel = DmmAutoSlotMap.VoltageChannelForSlot(_startIndex);
 
-        if (bool.TryParse(ini.Get("Slots", "UsePressure", ""), out var up)) _usePressure = up;
-        if (bool.TryParse(ini.Get("Slots", "UseOven", ""), out var uo)) _useOven = uo;
-        if (bool.TryParse(ini.Get("Slots", "UseLeakCheck", ""), out var ul)) _useLeakCheck = ul;
+        // 2026-12-23 老板要求：每次测试默认「除探漏外全部勾选」，现场可手动取消；
+        // 不再沿用上次保存在 ini 里的勾选状态（否则上次取消了烘箱温度/烘箱，下次测试就默认没勾）。
+        _usePressure = true;
+        _useOven = true;
+        _useLeakCheck = false;
         // legacy vent setting intentionally ignored; gauge 0kPa uses normal pressure hold.
         _useVentForGaugeZeroPressure = false;
-        if (bool.TryParse(ini.Get("Slots", "CollectUt", ""), out var cut)) _collectUt = cut;
-        if (bool.TryParse(ini.Get("Slots", "CollectUsc", ""), out var cusc)) _collectUsc = cusc;
-        if (bool.TryParse(ini.Get("Slots", "CollectIsc", ""), out var cisc)) _collectIsc = cisc;
-        if (bool.TryParse(ini.Get("Slots", "CollectUsg", ""), out var cusg)) _collectUsg = cusg;
-        if (bool.TryParse(ini.Get("Slots", "CollectOvenTemp", ""), out var cot)) _collectOvenTemp = cot;
-        if (bool.TryParse(ini.Get("Slots", "DmmCollectVoltage", ""), out var dcv)) _dmmCollectVoltage = dcv;
-        if (bool.TryParse(ini.Get("Slots", "DmmCollectResistance", ""), out var dcr)) _dmmCollectResistance = dcr;
+        _collectUt = true;
+        _collectUsc = true;
+        _collectIsc = true;
+        _collectUsg = true;
+        _collectOvenTemp = true;
+        _dmmCollectVoltage = true;
+        _dmmCollectResistance = true;
 
         _reportDevice = ini.Get("Report", "DeviceName", ini.Get("Device.Pressure", "Model", ""));
         _reportWaferNo = ini.Get("Report", "WaferNo", "");
