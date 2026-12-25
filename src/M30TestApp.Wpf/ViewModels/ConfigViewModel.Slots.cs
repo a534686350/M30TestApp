@@ -39,19 +39,27 @@ public sealed partial class ConfigViewModel : ViewModelBase
     /// <summary>当前设备配置里实际启用的 973 台数。</summary>
     public int ConfiguredDmmUnits => _session.Dmms.Count;
 
+    /// <summary>
+    /// 是否允许做「973 台数不足」判断（由 MainViewModel 按当前测试类型同步）。
+    /// 只有当前选中的是「自动测试」页、且采集方式为万用表采集时才判断；
+    /// 长期稳定性（一台 973 带三张卡管 60 工位）、快速 / 爆破 / 手动调试都不该按
+    /// 「每台 18 工位」去算台数，否则会误报红字（老板 2026-12-25 反馈）。
+    /// </summary>
+    public bool DmmUnitHintAllowed { get; set; } = true;
+
     /// <summary>配置台数不足（工位数超出已启用 973 的覆盖范围）。</summary>
-    public bool DmmUnitShortage => RequiredDmmUnits > ConfiguredDmmUnits;
+    public bool DmmUnitShortage => DmmUnitHintAllowed && RequiredDmmUnits > ConfiguredDmmUnits;
 
     /// <summary>
     /// 工位页顶部的 973 台数说明。
-    /// 只在「万用表采集（DAQ973A）」下显示 —— 电路板采集 / 长期稳定性用不到 973，
-    /// 显示「需要 3 台 973」会误导现场去配一堆用不上的仪器。
+    /// 只在「万用表采集（DAQ973A）」且当前是自动测试时显示 —— 电路板采集 / 长期稳定性
+    /// 用不到 3 台 973，显示「需要 3 台 973」会误导现场去配一堆用不上的仪器。
     /// </summary>
     public string DmmUnitHint
     {
         get
         {
-            if (!IsDmmAutoTestMode) return "";
+            if (!DmmUnitHintAllowed || !IsDmmAutoTestMode) return "";
 
             var per = Math.Max(1, DmmAutoSlotMap.SlotsPerUnit);
             if (Slots.Count == 0) return $"每台 DAQ973A 管 {per} 个工位";

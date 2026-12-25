@@ -519,16 +519,19 @@
                             <StackPanel Margin="10,6,10,8" VerticalAlignment="Top">
                                 <TextBlock Text="批量 / 频率 / 973 通道直测，独立窗口打开"
                                            Style="{StaticResource Lbl}"/>
-                                <UniformGrid Columns="3" Margin="0,4,0,0">
-                                    <Button Content="批量采集" Style="{StaticResource Btn}" Margin="0,0,6,0"
+                                <UniformGrid Columns="2" Margin="0,4,0,0">
+                                    <Button Content="批量采集" Style="{StaticResource Btn}" Margin="0,0,6,6"
                                             Command="{Binding OpenBatchPanelCommand}"
                                             ToolTip="独立窗口显示完整表格，可拉大到全屏"/>
-                                    <Button Content="1KHz 频率" Style="{StaticResource Btn}" Margin="0,0,6,0"
+                                    <Button Content="1KHz 频率" Style="{StaticResource Btn}" Margin="0,0,0,6"
                                             Command="{Binding OpenFrequencyPanelCommand}"
                                             ToolTip="独立窗口显示频率采样表格"/>
-                                    <Button Content="973 通道直测" Style="{StaticResource Btn}"
+                                    <Button Content="973 通道直测" Style="{StaticResource Btn}" Margin="0,0,6,0"
                                             Command="{Binding OpenDmmPanelCommand}"
                                             ToolTip="电压 / 电阻 / 电源通断，验硬件不用跑整轮测试"/>
+                                    <Button Content="973 任意通道" Style="{StaticResource Btn}"
+                                            Command="{Binding OpenDmmProbePanelCommand}"
+                                            ToolTip="三路通道，每路 101-320 单独设定，电压 / 电阻都能测"/>
                                 </UniformGrid>
                             </StackPanel>
                         </DockPanel>

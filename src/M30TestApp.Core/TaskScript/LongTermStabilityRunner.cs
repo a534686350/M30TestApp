@@ -236,17 +236,21 @@ public static class LongTermStabilityRunner
         {
             ct.ThrowIfCancellationRequested();
             await ctx.WaitIfPausedAsync(ct);
+            // 通道按长期稳定性映射从工位号推导（1-20→101-120，21-40→201-220，41-60→301-320），
+            // 不读工位表的 Channel 列 —— 那张表是侧边栏按电路板/万用表模式生成的，
+            // 通道会从 101 一路递增到 160，21 工位起就落到 34901A 的电流通道 121/122 上。
+            var channel = LongTermChannel(slot);
             try
             {
                 var raw = isResistance
-                    ? await ctx.Dmm.ReadResistanceAsync(slot.Channel, ct)
-                    : await ctx.Dmm.ReadVoltageAsync(slot.Channel, ct) * 1000.0;
+                    ? await ctx.Dmm.ReadResistanceAsync(channel, ct)
+                    : await ctx.Dmm.ReadVoltageAsync(channel, ct) * 1000.0;
                 ctx.Matrix.Set(slot.Slot, colKey, raw, double.IsNaN(raw) ? CellStatus.Error : CellStatus.Ok);
-                AppLog.Info("Read", $"长期稳定性：{tp.Name}-{pp.Name} {slot.Slot} SN={slot.SerialNo} CH={slot.Channel} = {raw:G6} {(isResistance ? "Ω" : "mV")}");
+                AppLog.Info("Read", $"长期稳定性：{tp.Name}-{pp.Name} {slot.Slot} SN={slot.SerialNo} CH={channel} = {raw:G6} {(isResistance ? "Ω" : "mV")}");
             }
             catch (Exception ex)
             {
-                AppLog.Error("Read", $"长期稳定性 {measureName} {slot.Slot} channel={slot.Channel} failed: {ex.Message}");
+                AppLog.Error("Read", $"长期稳定性 {measureName} {slot.Slot} channel={channel} failed: {ex.Message}");
                 ctx.Matrix.Set(slot.Slot, colKey, double.NaN, CellStatus.Error);
             }
             if (slotDelayMs > 0)
@@ -287,6 +291,18 @@ public static class LongTermStabilityRunner
         int.TryParse(ctx.Settings.Get("DelaySettings", "DmmSlotDelayMs", "100"), out var ms)
             ? Math.Max(0, ms)
             : 100;
+
+    /// <summary>
+    /// 长期稳定性通道：按工位号走 <see cref="LongTermStabilitySlotMap"/> 的三槽映射
+    /// （1-20→101-120，21-40→201-220，41-60→301-320）。
+    /// 工位号解析不出来时才退回工位表里的 Channel 列。
+    /// </summary>
+    private static string LongTermChannel(SlotEntry slot)
+    {
+        var slotNo = SlotLayoutHelper.ParseSlotNo(slot.Slot);
+        if (slotNo < 1 || slotNo > LongTermStabilitySlotMap.MaxSlot) return slot.Channel;
+        return LongTermStabilitySlotMap.ChannelForSlot(slotNo).ToString(CultureInfo.InvariantCulture);
+    }
 
     private static string SafePath(string text)
     {

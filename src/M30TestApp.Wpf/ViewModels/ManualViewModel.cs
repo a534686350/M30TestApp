@@ -309,6 +309,11 @@ public sealed class ManualViewModel : ViewModelBase, IDisposable
     public ObservableCollection<DmmChannelRowVm> DmmResistanceRows { get; } = new();
     public ObservableCollection<DmmChannelRowVm> DmmPowerRows { get; } = new();
 
+    // 任意通道直测：复刻「973 通道直测」三列（电压 / 电阻 / 电源），通道号可手填 101-320，三列都能读电压 / 电阻。
+    public ObservableCollection<DmmProbeRowVm> ProbeVoltageRows { get; } = new();
+    public ObservableCollection<DmmProbeRowVm> ProbeResistanceRows { get; } = new();
+    public ObservableCollection<DmmProbeRowVm> ProbePowerRows { get; } = new();
+
     private int _selectedDmmUnit;
     public int SelectedDmmUnit
     {
@@ -393,6 +398,16 @@ public sealed class ManualViewModel : ViewModelBase, IDisposable
     public AsyncRelayCommand DmmPowerAllOffCommand { get; }
     /// <summary>单路电源切换（参数为 DmmChannelRowVm）。</summary>
     public RelayCommand ToggleDmmPowerCommand { get; }
+
+    /// <summary>打开 973 任意通道直测面板（三列，通道号可手填 101-320，电压 / 电阻都能测）。</summary>
+    public RelayCommand OpenDmmProbePanelCommand { get; }
+    /// <summary>按列读电压 / 电阻（参数 "V" 电压列 / "R" 电阻列 / "P" 电源列）。</summary>
+    public RelayCommand ProbeReadVoltageCommand { get; }
+    public RelayCommand ProbeReadResistanceCommand { get; }
+    public AsyncRelayCommand ProbePowerAllOnCommand { get; }
+    public AsyncRelayCommand ProbePowerAllOffCommand { get; }
+    /// <summary>单路电源切换（参数为 DmmProbeRowVm）。</summary>
+    public RelayCommand ProbeTogglePowerCommand { get; }
 
     /// <summary>主界面批量采集卡片的简要提示。</summary>
     public string BatchSampleHint =>
@@ -668,6 +683,29 @@ public sealed class ManualViewModel : ViewModelBase, IDisposable
             if (p is DmmChannelRowVm row) _ = ToggleDmmPowerAsync(row);
         });
 
+        // 任意通道直测面板：复刻三列布局，通道号可手填，三列都能读电压 / 电阻。
+        InitDmmProbeRows();
+        OpenDmmProbePanelCommand = new RelayCommand(_ =>
+        {
+            InitDmmPanel();   // 先刷新台选项，现场可能刚加过 973
+            InitDmmProbeRows();
+            PanelWindow.ShowPanel("973 任意通道直测", new DmmProbePanel { DataContext = this }, "manual-dmm-probe", 1240, 720);
+        });
+        ProbeReadVoltageCommand = new RelayCommand(p =>
+        {
+            if (p is string col) _ = ReadProbeColumnAsync(col, voltage: true);
+        });
+        ProbeReadResistanceCommand = new RelayCommand(p =>
+        {
+            if (p is string col) _ = ReadProbeColumnAsync(col, voltage: false);
+        });
+        ProbePowerAllOnCommand = Wrap("973 任意通道电源全开", () => SetProbePowerAllAsync(true));
+        ProbePowerAllOffCommand = Wrap("973 任意通道电源全断", () => SetProbePowerAllAsync(false));
+        ProbeTogglePowerCommand = new RelayCommand(p =>
+        {
+            if (p is DmmProbeRowVm row) _ = ToggleProbePowerAsync(row);
+        });
+
         InitDmmPanel();
 
         // 设备配置保存后会 RebuildDevices，973 台数可能变化 → 面板台选项跟着刷新
@@ -834,6 +872,182 @@ public sealed class ManualViewModel : ViewModelBase, IDisposable
         {
             row.IsError = true;
             AppLog.Warn("Manual", $"973 电源 {row.Channel} 切换失败: {ex.Message}");
+        }
+    }
+
+    // ─── 973 任意通道直测（复刻三列，通道号手填 101-320，三列都能读电压 / 电阻） ───
+
+    /// <summary>首次初始化三列行（默认接线 101-118 / 201-218 / 301-318 + 总电源 319/320）；已有则保留用户改过的通道号。</summary>
+    private void InitDmmProbeRows()
+    {
+        if (ProbeVoltageRows.Count > 0) return;
+
+        var cfg = DmmAutoSlotMap.Current;
+        var perUnit = DmmAutoSlotMap.SlotsPerUnit;
+
+        for (var i = 0; i < perUnit; i++)
+        {
+            ProbeVoltageRows.Add(new DmmProbeRowVm
+            {
+                Index = i + 1,
+                Label = $"VOUT{i + 1}",
+                ChannelText = (cfg.VoltageStart + i).ToString(CultureInfo.InvariantCulture),
+            });
+            ProbeResistanceRows.Add(new DmmProbeRowVm
+            {
+                Index = i + 1,
+                Label = $"R{i + 1}",
+                ChannelText = (cfg.ResistanceStart + i).ToString(CultureInfo.InvariantCulture),
+            });
+            ProbePowerRows.Add(new DmmProbeRowVm
+            {
+                Index = i + 1,
+                Label = $"电源{i + 1}",
+                ChannelText = (cfg.PowerSwitchStart + i).ToString(CultureInfo.InvariantCulture),
+                IsPower = true,
+                ValueText = "已断开",
+            });
+        }
+
+        var masters = DmmAutoSlotMap.MasterPowerChannels();
+        for (var i = 0; i < masters.Count; i++)
+        {
+            ProbePowerRows.Add(new DmmProbeRowVm
+            {
+                Index = perUnit + i + 1,
+                Label = $"总电源{i + 1}",
+                ChannelText = masters[i],
+                IsPower = true,
+                IsMaster = true,
+                ValueText = "已断开",
+            });
+        }
+    }
+
+    private ObservableCollection<DmmProbeRowVm> ProbeRowsFor(string? col) => col switch
+    {
+        "R" => ProbeResistanceRows,
+        "P" => ProbePowerRows,
+        _ => ProbeVoltageRows,
+    };
+
+    /// <summary>按列读电压 / 电阻：电压返回 mV，电阻返回 Ω；超量程/开路显示 OL，异常显示 ERR。</summary>
+    private async Task ReadProbeColumnAsync(string col, bool voltage)
+    {
+        var rows = ProbeRowsFor(col);
+        IDmm dmm;
+        try { dmm = CurrentDmm(); }
+        catch (Exception ex)
+        {
+            foreach (var r in rows) { r.ValueText = "ERR"; r.IsError = true; }
+            AppLog.Warn("Manual", $"973 任意通道读取失败: {ex.Message}");
+            return;
+        }
+
+        try
+        {
+            if (dmm.State != ConnectionState.Connected) await dmm.OpenAsync();
+        }
+        catch (Exception ex)
+        {
+            foreach (var r in rows) { r.ValueText = "ERR"; r.IsError = true; }
+            AppLog.Warn("Manual", $"973 连接失败: {ex.Message}");
+            return;
+        }
+
+        foreach (var row in rows.ToList())
+        {
+            if (!row.TryGetChannel(out var ch, out var error))
+            {
+                row.ValueText = error;
+                row.IsError = true;
+                continue;
+            }
+            try
+            {
+                if (voltage)
+                {
+                    var v = await dmm.ReadVoltageAsync(ch) * 1000.0;   // V → mV
+                    if (double.IsNaN(v) || Math.Abs(v) >= 1e30) { row.ValueText = "OL"; row.IsError = true; }
+                    else { row.ValueText = v.ToString("G6", CultureInfo.InvariantCulture) + " mV"; row.IsError = false; }
+                }
+                else
+                {
+                    var r = await dmm.ReadResistanceAsync(ch);
+                    if (double.IsNaN(r) || Math.Abs(r) >= 1e30) { row.ValueText = "OL"; row.IsError = true; }
+                    else { row.ValueText = r.ToString("G6", CultureInfo.InvariantCulture) + " Ω"; row.IsError = false; }
+                }
+            }
+            catch (Exception ex)
+            {
+                row.ValueText = "ERR";
+                row.IsError = true;
+                AppLog.Warn("Manual", $"973 任意通道 {(voltage ? "电压" : "电阻")} CH{ch} 读取失败: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task SetProbePowerAllAsync(bool on)
+    {
+        IDmm dmm;
+        try { dmm = CurrentDmm(); }
+        catch (Exception ex) { AppLog.Warn("Manual", $"973 任意通道电源切换失败: {ex.Message}"); return; }
+        try
+        {
+            if (dmm.State != ConnectionState.Connected) await dmm.OpenAsync();
+        }
+        catch (Exception ex) { AppLog.Warn("Manual", $"973 连接失败: {ex.Message}"); return; }
+
+        // 上电：先工位电源再总电源；断电：先总电源再工位（与自动测试一致，避免带载切换）。
+        var rows = on ? ProbePowerRows : ProbePowerRows.Reverse();
+        foreach (var row in rows.ToList())
+        {
+            if (!row.TryGetChannel(out var ch, out var error))
+            {
+                row.ValueText = error;
+                row.IsError = true;
+                continue;
+            }
+            try
+            {
+                if (on) await dmm.CloseRelayAsync(ch);
+                else await dmm.OpenRelayAsync(ch);
+                row.IsOn = on;
+                row.ValueText = row.StateText;
+                row.IsError = false;
+            }
+            catch (Exception ex)
+            {
+                row.IsError = true;
+                AppLog.Warn("Manual", $"973 任意通道电源 CH{ch} 切换失败: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task ToggleProbePowerAsync(DmmProbeRowVm row)
+    {
+        if (!row.TryGetChannel(out var ch, out var error))
+        {
+            row.ValueText = error;
+            row.IsError = true;
+            return;
+        }
+        IDmm dmm;
+        try { dmm = CurrentDmm(); }
+        catch (Exception ex) { AppLog.Warn("Manual", $"973 任意通道电源切换失败: {ex.Message}"); return; }
+        try
+        {
+            if (dmm.State != ConnectionState.Connected) await dmm.OpenAsync();
+            if (row.IsOn) await dmm.OpenRelayAsync(ch);
+            else await dmm.CloseRelayAsync(ch);
+            row.IsOn = !row.IsOn;
+            row.ValueText = row.StateText;
+            row.IsError = false;
+        }
+        catch (Exception ex)
+        {
+            row.IsError = true;
+            AppLog.Warn("Manual", $"973 任意通道电源 CH{ch} 切换失败: {ex.Message}");
         }
     }
 

@@ -92,6 +92,13 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             if (SelectedNavKey == "Test") CurrentView = TestModeView;
             StartSelectedRunCommand?.RaiseCanExecuteChanged();
             StopSelectedRunCommand?.RaiseCanExecuteChanged();
+            // 973 台数不足的判断只在「自动测试」页做；长期稳定性 / 快速 / 爆破 / 手动调试
+            // 不按「每台 18 工位」算台数（长期稳定性是一台 973 带三张卡管 60 工位）。
+            if (Config is not null)
+            {
+                Config.DmmUnitHintAllowed = string.Equals(value, "Auto", StringComparison.OrdinalIgnoreCase);
+                Config.RefreshDmmUnitHint();
+            }
         }
     }
 

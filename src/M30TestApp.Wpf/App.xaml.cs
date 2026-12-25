@@ -727,6 +727,8 @@ public partial class App : Application
                     mainVm.Manual.OpenFrequencyPanelCommand.Execute(null);
                 else if (panelKey == "dmm")
                     mainVm.Manual.OpenDmmPanelCommand.Execute(null);
+                else if (panelKey == "probe")
+                    mainVm.Manual.OpenDmmProbePanelCommand.Execute(null);
                 else if (panelKey == "runslots")
                     new Views.RunSlotsPreviewWindow(session.Slots.Entries).Show();
             }), System.Windows.Threading.DispatcherPriority.Loaded);
