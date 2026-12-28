@@ -561,6 +561,10 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         var m = Regex.Match(key, @"^T\d+_DMM_R$");
         if (m.Success) return "R(Ω)";
 
+        // 电路板采集算好的桥阻 {Tn}_R（= USC / ISC）：界面直接显示 R，不再摆 USC / ISC 两列
+        m = Regex.Match(key, @"^T\d+_R$");
+        if (m.Success) return "R(Ω)";
+
         m = Regex.Match(key, @"^T\d+_OvenTemp$");
         if (m.Success) return "Temp(℃)";
 
@@ -575,11 +579,34 @@ public sealed class TestRunViewModel : ViewModelBase, IDisposable
         return key;  // 其它列（电路板 UT/USC 等）保持原 key
     }
 
+    /// <summary>
+    /// 电路板采集的中间量列（USC / ISC）不单独显示：界面只显示算好的 R(Ω)（{Tn}_R）。
+    /// 矩阵里 USC / ISC 的原值照旧保留（指标计算 / 报表回退用）。
+    /// </summary>
+    private static readonly Regex HiddenBoardColumnRegex = new(@"^T\d+_(USC|ISC)$", RegexOptions.Compiled);
+    private static readonly Regex ResistanceColumnRegex = new(@"^(T\d+)_R$", RegexOptions.Compiled);
+
     private void EnsureMatrixColumn(string columnKey)
     {
         if (_isLongTermStabilityMode) return;
+        if (HiddenBoardColumnRegex.IsMatch(columnKey)) return;
         if (!_matrixColumnKeys.Add(columnKey)) return; // HashSet 判重，替代 Any() 线性扫描
-        MatrixColumns.Add(new MatrixColumnVm(columnKey, FriendlyColumnHeader(columnKey)));
+        var column = new MatrixColumnVm(columnKey, FriendlyColumnHeader(columnKey));
+        // R(Ω) 排在同温度点最前（R | UT | Usig | Temp），跟报表列序一致
+        var m = ResistanceColumnRegex.Match(columnKey);
+        if (m.Success)
+        {
+            var prefix = m.Groups[1].Value + "_";
+            for (var i = 0; i < MatrixColumns.Count; i++)
+            {
+                if (MatrixColumns[i].Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    MatrixColumns.Insert(i, column);
+                    return;
+                }
+            }
+        }
+        MatrixColumns.Add(column);
     }
 
     private void ClearLog()

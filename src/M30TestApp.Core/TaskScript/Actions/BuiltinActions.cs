@@ -479,11 +479,18 @@ public sealed class RunPerformanceTestAction : IAction
                 {
                     AppLog.Info("Run", $"跳过 {tp.Name} ISC 采集（用户选择）");
                 }
+
+                // R(Ω) = USC / ISC：界面和报表直接显示 R，不再单独摆 USC / ISC 两列（2026-12-28）。
+                if (!ctx.SkipUsc && !ctx.SkipIsc)
+                    ComputeResistanceColumn(ctx, tp);
             }
             else
             {
                 AppLog.Info("Run", $"续测：跳过 {tp.Name} 烘箱/UT/USC/ISC（压力点 {piStart + 1} 起）");
                 ctx.CurrentTemp = $"{tp.Name}: {tp.Celsius}℃";
+                // 续测数据从断点矩阵恢复（旧断点里没有 {T}_R 列），这里按恢复的 USC / ISC 补算一次
+                if (!ctx.SkipUsc && !ctx.SkipIsc)
+                    ComputeResistanceColumn(ctx, tp);
             }
 
             for (var pi = piStart; pi < ctx.Plan.PressurePoints.Count; pi++)
@@ -557,8 +564,49 @@ public sealed class RunPerformanceTestAction : IAction
         }
     }
 
-    // ── 续测：丢掉未完成温度点已测的数据 ────────────────────────────────────
     /// <summary>
+    /// 算桥阻 R(Ω) = USC / ISC 并写入矩阵 {T}_R。
+    /// 界面矩阵不再显示 USC / ISC 两列，直接显示这一列 R(Ω)（像万用表测试那样）；
+    /// 报表也优先用 {T}_R（见 TemplatePerformanceExporter.WriteResistance）。
+    /// USC / ISC 原值仍保留在矩阵里，指标计算（Rb5）和旧版 CSV 照旧可用。
+    /// </summary>
+    private static void ComputeResistanceColumn(TaskContext ctx, TempPoint tp)
+    {
+        var rKey = $"{tp.Name}_R";
+        var ok = 0;
+        foreach (var slot in ctx.Slots.Entries)
+        {
+            var usource = ReadRaw(ctx, slot.Slot, $"{tp.Name}_USC");
+            var isource = ReadRaw(ctx, slot.Slot, $"{tp.Name}_ISC");
+            if (!double.IsFinite(usource) || !double.IsFinite(isource) || isource == 0)
+            {
+                ctx.Matrix.Set(slot.Slot, rKey, double.NaN, CellStatus.Error);
+                continue;
+            }
+            ctx.Matrix.Set(slot.Slot, rKey, usource / isource, CellStatus.Ok);
+            ok++;
+        }
+
+        if (!ctx.Columns.Contains(rKey))
+        {
+            var utIndex = ctx.Columns.IndexOf($"{tp.Name}_UT");
+            if (utIndex >= 0) ctx.Columns.Insert(utIndex + 1, rKey);
+            else ctx.Columns.Add(rKey);
+        }
+        AppLog.Info("Cal", $"{tp.Name} R(Ω) = USC/ISC 计算完成：{ok}/{ctx.Slots.Entries.Count} 工位");
+    }
+
+    private static double ReadRaw(TaskContext ctx, string slot, string key)
+    {
+        var cell = ctx.Matrix.Get(slot, key);
+        if (cell is null) return double.NaN;
+        if (double.IsFinite(cell.RawValue)) return cell.RawValue;
+        return double.TryParse(cell.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)
+            ? v
+            : double.NaN;
+    }
+
+    // ── 续测：丢掉未完成温度点已测的数据 ────────────────────────────────────    /// <summary>
     /// 续测时把「当前温度点」已测的全部数据作废，让该温度点从第一个压力点重来。
     ///
     /// 现场规则：断点以温度点为单位。上次测到 T2 的 P3，续测从 T2 的 P0 重测，
@@ -1686,8 +1734,17 @@ public sealed class RunPerformanceTestAction : IAction
             templatePath = TemplatePerformanceExporter.ResolveTemplatePath(templateMode);
         }
         var hasTemplate = !string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath);
+        // 温度点多于 3 个（例如现场 32 段长期循环）：「全性能」/「带UT」模板只有 3 个温度块，
+        // 装不下更多温度点 —— 以前只写前 3 个（TempPoints.Take(3)），T4 之后的数据全丢。
+        // 这里改走按方案温度点动态排块的导出（每块 R(Ω) | UT | Usig{p}(mV) | Temp(℃)）。
+        var multiTemp = ctx.Plan.TempPoints.Count > 3;
         var written = TryWrite(target, path =>
         {
+            if (multiTemp)
+            {
+                DynamicPerformanceExporter.Export(ctx, path);
+                return;
+            }
             if (!hasTemplate)
             {
                 // 现场没部署模板文件：退回通用 XLSX，数据不能丢

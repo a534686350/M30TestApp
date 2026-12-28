@@ -50,3 +50,6 @@ M30TempFix/
 # Python 缓存（本地自检跑 server/station_hub.py 会生成）
 __pycache__/
 *.pyc
+
+# 表格处理素材（临时）
+.sheet-materials/

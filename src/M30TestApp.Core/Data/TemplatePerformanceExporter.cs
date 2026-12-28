@@ -469,7 +469,8 @@ public static class TemplatePerformanceExporter
 
     /// <summary>
     /// R(Ω)：万用表自动测试模式优先用 973 直接测的 {Tn}_DMM_R；
-    /// 电路板采集模式没有这个 key，回退到 Usource / Isource 计算（原逻辑）。
+    /// 电路板采集模式优先用已算好的 {Tn}_R（USC/ISC，2026-12-28 起采集时写入矩阵），
+    /// 没有时再回退 Usource / Isource 计算（兼容旧断点数据）。
     /// </summary>
     private static void WriteResistance(XElement row, string column, TaskContext ctx, SlotEntry slot, TempPoint temp)
     {
@@ -477,6 +478,13 @@ public static class TemplatePerformanceExporter
         if (!double.IsNaN(direct))
         {
             WriteNumber(row, column, direct);
+            return;
+        }
+
+        var computed = Read(ctx, slot.Slot, $"{temp.Name}_R");
+        if (!double.IsNaN(computed))
+        {
+            WriteNumber(row, column, computed);
             return;
         }
 

@@ -60,13 +60,13 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- 左：方案 / 状态 / 温度点 / 耗时 -->
-                <StackPanel Orientation="Vertical" VerticalAlignment="Center" MaxWidth="260">
+                <StackPanel Orientation="Vertical" VerticalAlignment="Center" MaxWidth="460">
                     <WrapPanel>
                         <TextBlock Text="方案：" Foreground="{DynamicResource MutedBrush}"
                                    FontSize="{StaticResource FontSizeCaption}"/>
                         <TextBlock Text="{Binding PlanName}" FontWeight="SemiBold"
                                    FontSize="{StaticResource FontSizeNormal}" Margin="4,0,0,0"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="160"/>
+                                   TextWrapping="Wrap"/>
                     </WrapPanel>
                     <WrapPanel Margin="0,4,0,0">
                         <TextBlock Text="{Binding Status}" FontWeight="SemiBold"
@@ -80,7 +80,7 @@
                     <TextBlock Text="{Binding StageLine}" Margin="0,4,0,0"
                                FontSize="{StaticResource FontSizeCaption}" FontWeight="SemiBold"
                                Foreground="{DynamicResource SuccessBrush}"
-                               TextTrimming="CharacterEllipsis" MaxWidth="260"
+                               TextWrapping="Wrap" MaxWidth="460"
                                ToolTip="{Binding StageLine}"/>
                 </StackPanel>
 
